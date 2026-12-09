@@ -176,7 +176,8 @@ struct PluginCatalog: Sendable {
 
     static func allowsAssetRedirect(from: URL?, original: URL, to: URL) -> Bool {
         from == original && isHTTPS(to) && to.host?.lowercased() == "release-assets.githubusercontent.com" &&
-            to.path.hasPrefix("/github-production-release-asset-")
+            (to.path.hasPrefix("/github-production-release-asset/") ||
+             to.path.hasPrefix("/github-production-release-asset-"))
     }
 
     private static func isHTTPS(_ url: URL) -> Bool {

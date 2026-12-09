@@ -26,6 +26,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kazim.syllaroute
+        SYLLAROUTE_PLUGIN_REPOSITORY: kazimshah39/syllaroute
+        SYLLAROUTE_PLUGIN_CATALOG_URL: https://raw.githubusercontent.com/kazimshah39/syllaroute/main/PluginRegistry/catalog-v1.json
         SYLLAROUTE_DISPLAY_NAME: Syllaroute
         ARCHS: arm64
         SWIFT_VERSION: "6.0"

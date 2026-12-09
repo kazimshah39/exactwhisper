@@ -27,7 +27,7 @@ See [speech connection examples](Examples/README.md) for manual plugin setup and
 
 ## Community plugins
 
-See the [contributor and release guide](PluginRegistry/README.md) for source submissions, local manual testing, and maintainer-signed releases. Discover can install reviewed releases when a project catalog is configured. This build has no public feed yet; manual manifest import is available.
+See the [contributor and release guide](PluginRegistry/README.md) for source submissions, local manual testing, and maintainer-signed releases. Discover installs the three official plugins from the [public catalog](https://raw.githubusercontent.com/kazimshah39/syllaroute/main/PluginRegistry/catalog-v1.json). Their signed, Apple-notarized executables are listed under [GitHub Releases](https://github.com/kazimshah39/syllaroute/releases). Manual manifest import is also available. The host app itself is not published as a download.
 
 ## First working milestone
 
