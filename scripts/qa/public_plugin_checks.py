@@ -18,12 +18,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--app', type=Path, required=True)
     parser.add_argument('--wav', type=Path, required=True)
+    parser.add_argument('--connector-only', action='store_true', help='Rerun the connector check without repeating model downloads')
     args = parser.parse_args()
     qa.APP = args.app.resolve()
     qa.EVIDENCE = qa.ROOT / 'build/public-plugin-launch/native-events'
     qa.EVIDENCE.mkdir(parents=True, exist_ok=True)
     entries = json.loads((qa.ROOT / 'PluginRegistry/catalog-v1.json').read_bytes())['plugins']
     assert len(entries) == 3
+    if args.connector_only:
+        entries = [e for e in entries if e['name'] == 'OpenAI Compatible']
     profile = engine.fixture()
     profile['connections'] = []
     profile['shortcuts'] = profile['shortcuts'][:1]
@@ -113,6 +116,7 @@ def main():
             press('settings.section.workflows')
             press('Edit Apple QA')
             engine.choose('workflow.primary', 'Public Fixture · fixture-model')
+            engine.see('workflow.approvePrimary')
             approve()
             press('Save Workflow')
             engine.see('Primary: Public Fixture · fixture-model')
