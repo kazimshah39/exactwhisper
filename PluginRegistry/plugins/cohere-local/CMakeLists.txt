@@ -1,0 +1,66 @@
+cmake_minimum_required(VERSION 3.19)
+set(CMAKE_OSX_ARCHITECTURES arm64)
+set(CMAKE_OSX_DEPLOYMENT_TARGET 26.0)
+project(syllaroute_cohere_local LANGUAGES C CXX OBJC OBJCXX ASM)
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR NOT CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64")
+    message(FATAL_ERROR "Build this plugin on Apple Silicon with Xcode.")
+endif()
+
+set(CRISPASR_SOURCE "" CACHE PATH "Clean CrispASR v0.8.57 checkout with pinned ggml")
+find_package(Git REQUIRED)
+function(check_pin directory revision)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${directory}" rev-parse HEAD
+        RESULT_VARIABLE result OUTPUT_VARIABLE head OUTPUT_STRIP_TRAILING_WHITESPACE)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${directory}" status --porcelain --untracked-files=all
+        RESULT_VARIABLE status_result OUTPUT_VARIABLE status OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT result EQUAL 0 OR NOT status_result EQUAL 0 OR NOT head STREQUAL revision OR NOT status STREQUAL "")
+        message(FATAL_ERROR "Expected a clean checkout at ${revision}: ${directory}")
+    endif()
+endfunction()
+check_pin("${CRISPASR_SOURCE}" 328e046a018610c4ac0354b1cc0d6fe2a9694f8e)
+check_pin("${CRISPASR_SOURCE}/ggml" 1c9bc9943061adb75142f0b1385f779c76379539)
+
+# Use upstream ggml's static Metal build with embedded shaders. Do not build the
+# CrispASR CLI, server, download/cache layer, audio stack or other engines.
+set(BUILD_SHARED_LIBS OFF)
+set(GGML_BACKEND_DL OFF)
+set(GGML_NATIVE OFF)
+set(GGML_CCACHE OFF)
+set(GGML_OPENMP OFF)
+set(GGML_OPENMP_FETCH OFF)
+set(GGML_CPU_KLEIDIAI OFF)
+set(GGML_LLAMAFILE OFF)
+set(GGML_METAL ON)
+set(GGML_METAL_EMBED_LIBRARY ON)
+set(GGML_ACCELERATE ON)
+set(GGML_BLAS OFF)
+set(GGML_BUILD_TESTS OFF)
+set(GGML_BUILD_EXAMPLES OFF)
+add_subdirectory("${CRISPASR_SOURCE}/ggml" ggml EXCLUDE_FROM_ALL)
+
+set(src "${CRISPASR_SOURCE}/src")
+add_executable(cohere-local
+    main.mm
+    "${src}/cohere_v2.cpp"
+    "${src}/align.cpp"
+    "${src}/core/gguf_loader.cpp"
+    "${src}/core/mel.cpp")
+set_target_properties(cohere-local PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
+target_compile_options(cohere-local PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
+target_compile_features(cohere-local PRIVATE cxx_std_17)
+set(model_metadata "${CMAKE_CURRENT_SOURCE_DIR}/cohere-model-files.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${model_metadata}")
+file(READ "${model_metadata}" model_files)
+string(JSON model_bytes GET "${model_files}" 0 bytes)
+target_compile_definitions(cohere-local PRIVATE GGML_USE_METAL HAVE_BLAS ACCELERATE_NEW_LAPACK
+    COHERE_MODEL_BYTES=${model_bytes})
+target_include_directories(cohere-local PRIVATE "${src}" "${CRISPASR_SOURCE}/ggml/src")
+target_link_libraries(cohere-local PRIVATE ggml "-framework Foundation" "-framework Accelerate")
+target_link_options(cohere-local PRIVATE -Wl,-dead_strip)
+
+# Carry the MIT and upstream third-party notices in the released executable too.
+configure_file(notices.s.in notices.s @ONLY)
+target_sources(cohere-local PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/notices.s")
+set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/notices.s" PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE;${CRISPASR_SOURCE}/LICENSE;${CRISPASR_SOURCE}/ggml/LICENSE;${CRISPASR_SOURCE}/THIRD_PARTY_NOTICES.txt")

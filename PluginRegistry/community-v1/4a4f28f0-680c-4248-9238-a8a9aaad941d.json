@@ -1,0 +1,14 @@
+{
+  "id": "4a4f28f0-680c-4248-9238-a8a9aaad941d",
+  "name": "Catalog Fixed Reply",
+  "author": "Syllaroute sample",
+  "summary": "Returns a fixed sentence to verify the plugin install flow.",
+  "models": [
+    "fixed-reply"
+  ],
+  "destination": null,
+  "requirements": "No account, credentials, or network access required.",
+  "minimumMacOS": "26.0.0",
+  "architecture": "arm64",
+  "sourceDirectory": "PluginRegistry/examples/fixed-reply"
+}

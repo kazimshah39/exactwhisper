@@ -1,0 +1,142 @@
+import Foundation
+import Security
+
+struct AppFiles {
+    let root: URL
+
+    static func live() -> Self {
+        let id = Bundle.main.bundleIdentifier ?? "com.kazim.syllaroute"
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return Self(root: base.appendingPathComponent(id, isDirectory: true))
+    }
+
+    var settings: URL { root.appendingPathComponent("Settings.json") }
+    var working: URL { root.appendingPathComponent("Working", isDirectory: true) }
+    var recovery: URL { root.appendingPathComponent("Recovery", isDirectory: true) }
+
+    func prepare() throws {
+        for directory in [root, working, recovery] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+            if directory != root {
+                var folder = directory
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try folder.setResourceValues(values)
+            }
+        }
+    }
+
+    func newRecording() -> URL { working.appendingPathComponent(UUID().uuidString + ".wav") }
+
+    func clearPreviousWork() throws {
+        for file in try FileManager.default.contentsOfDirectory(at: working, includingPropertiesForKeys: nil)
+        where file.pathExtension == "wav" && UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+}
+
+enum JSONFiles {
+    static func read<T: Decodable>(_ type: T.Type, from url: URL, maxBytes: Int = 4 * 1024 * 1024) throws -> T {
+        let reader = try FileHandle(forReadingFrom: url)
+        defer { try? reader.close() }
+        let data = try reader.read(upToCount: maxBytes + 1) ?? Data()
+        guard data.count <= maxBytes else { throw EngineError("The settings file is too large.") }
+        return try JSONDecoder().decode(type, from: data)
+    }
+
+    static func write<T: Encodable>(_ value: T, to url: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(value).write(to: url, options: .atomic)
+    }
+}
+
+struct RecoveryTake: Codable, Identifiable, Equatable, Sendable {
+    let id: UUID
+    let createdAt: Date
+    let expiresAt: Date
+    let routeName: String
+    let shortcut: DictationShortcut
+}
+
+struct RecoveryStore {
+    static let capacity = 3
+    static let lifetime: TimeInterval = 24 * 60 * 60
+    let folder: URL
+
+    func audio(for take: RecoveryTake) -> URL {
+        directory(for: take.id).appendingPathComponent("Recording.wav")
+    }
+
+    func list(now: Date = Date()) throws -> [RecoveryTake] {
+        let fm = FileManager.default
+        var takes: [RecoveryTake] = []
+        for directory in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]) {
+            let name = directory.lastPathComponent
+            let props = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard props.isDirectory == true, props.isSymbolicLink != true else { continue }
+            if name.hasPrefix(".saving-") { try fm.removeItem(at: directory); continue }
+            guard let id = UUID(uuidString: name),
+                let take = try? JSONFiles.read(RecoveryTake.self, from: directory.appendingPathComponent("Take.json")),
+                id == take.id else { continue }
+            if take.expiresAt <= now {
+                try fm.removeItem(at: directory)
+            } else if fm.fileExists(atPath: audio(for: take).path) {
+                takes.append(take)
+            }
+        }
+        return takes.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    func save(_ url: URL, shortcut: DictationShortcut, routeName: String, now: Date = Date()) throws -> RecoveryTake {
+        guard try list(now: now).count < Self.capacity else {
+            throw EngineError("Recovery is full. This recording wasn’t saved. Discard an older recording to make space.")
+        }
+        let take = RecoveryTake(id: UUID(), createdAt: now, expiresAt: now.addingTimeInterval(Self.lifetime),
+            routeName: routeName, shortcut: shortcut)
+        let staging = folder.appendingPathComponent(".saving-\(take.id.uuidString)", isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: staging) }
+        try fm.copyItem(at: url, to: staging.appendingPathComponent("Recording.wav"))
+        try JSONFiles.write(take, to: staging.appendingPathComponent("Take.json"))
+        try fm.moveItem(at: staging, to: directory(for: take.id))
+        return take
+    }
+
+    func discard(_ take: RecoveryTake) throws { try FileManager.default.removeItem(at: directory(for: take.id)) }
+
+    private func directory(for id: UUID) -> URL { folder.appendingPathComponent(id.uuidString, isDirectory: true) }
+}
+
+struct Tokens: Sendable {
+    let service: String
+
+    func save(_ token: String) throws -> UUID {
+        let id = UUID()
+        let query = selector(id).merging([kSecValueData: Data(token.utf8)]) { old, _ in old }
+        guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else {
+            throw EngineError("The API key couldn’t be saved in Keychain.")
+        }
+        return id
+    }
+
+    func load(_ id: UUID?) throws -> String? {
+        guard let id else { return nil }
+        let query = selector(id).merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { old, _ in old }
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data, let token = String(data: data, encoding: .utf8) else {
+            throw EngineError("This connection’s API key is unavailable in Keychain.")
+        }
+        return token
+    }
+
+    func remove(_ id: UUID?) { if let id { SecItemDelete(selector(id) as CFDictionary) } }
+
+    private func selector(_ id: UUID) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: id.uuidString]
+    }
+}

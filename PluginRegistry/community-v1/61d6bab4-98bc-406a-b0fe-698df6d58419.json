@@ -1,0 +1,14 @@
+{
+  "id": "61d6bab4-98bc-406a-b0fe-698df6d58419",
+  "name": "Cohere Transcribe 2 Nano (Local)",
+  "author": "Syllaroute",
+  "summary": "Transcribes dictation on this Mac using Cohere Transcribe 2 Nano Q8_0 and Metal. Audio is not uploaded.",
+  "models": [
+    "cohere-transcribe-2-nano-q8_0"
+  ],
+  "destination": null,
+  "requirements": "Requires the separate 504 MB model download, verified by Syllaroute. No account or internet connection is needed for transcription. Supports Arabic, German, Greek, English, Spanish, French, Italian, Japanese, Korean, Dutch, Polish, Portuguese, Vietnamese, and Chinese.",
+  "minimumMacOS": "26.0.0",
+  "architecture": "arm64",
+  "sourceDirectory": "PluginRegistry/plugins/cohere-local"
+}

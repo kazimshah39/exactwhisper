@@ -1,0 +1,12 @@
+{
+  "id": "156b8506-fd90-481b-ad38-49d1eb6b2890",
+  "name": "OpenAI Compatible",
+  "author": "Syllaroute",
+  "summary": "Sends a completed recording to your configured OpenAI-compatible transcription endpoint.",
+  "models": ["gpt-transcribe", "whisper-1"],
+  "destination": null,
+  "requirements": "Configure a full transcription URL and a model the service supports. Use HTTPS or an HTTP loopback address. An API key may be required by the service.",
+  "minimumMacOS": "26.0.0",
+  "architecture": "arm64",
+  "sourceDirectory": "PluginRegistry/plugins/openai-compatible"
+}
