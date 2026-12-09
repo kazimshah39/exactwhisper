@@ -95,8 +95,12 @@ final class ModelReadiness {
     }
 
     private func store(_ value: ModelStatus, selection: Selection) {
-        if case .downloadRequired = value { statuses[selection] = failures[selection] ?? value }
-        else { statuses[selection] = value; failures[selection] = nil }
+        let key = asset(selection)
+        if case .downloadRequired = value { statuses[selection] = failures[key] ?? value }
+        else {
+            statuses[selection] = value
+            if value.isReadyOffline { failures[key] = nil }
+        }
     }
 
     private func isChanging(_ selection: Selection) -> Bool {
@@ -129,7 +133,7 @@ final class ModelReadiness {
         let id = UUID()
         let pending = ModelStatus.downloading(language: language)
         checks[selection] = nil
-        failures[selection] = nil
+        failures[key] = nil
         operations[key] = .init(status: pending, owner: selection, id: id)
         operations[key]?.task = Task { [weak self] in
             var problem: String?
@@ -149,7 +153,7 @@ final class ModelReadiness {
             operations[key] = nil
             invalidateStatuses(for: selection, language: language)
             if let problem, case .downloadRequired = state {
-                failures[selection] = .downloadFailed(language: state.language ?? language, reason: problem)
+                failures[key] = .downloadFailed(language: state.language ?? language, reason: problem)
             }
             store(state == .unknown ? previous : state, selection: selection)
             if selection.choice == .whisper, state.isReadyOffline { hasWhisperDownload = true }

@@ -154,8 +154,8 @@ actor OfficialModelStorage {
             let target = staging.appending(path: asset.path)
             try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             let source = Self.source(for: asset, plugin: plugin)
-            let transfer = ModelAssetTransfer(asset: asset, output: target, received: received, total: definition.bytes, onStatus: onStatus)
-            try await transfer.download(from: source)
+            try await ModelAssetTransfer.fetch(asset, from: source, to: target, received: received,
+                                               total: definition.bytes, onStatus: onStatus)
             await onStatus?(.verifying(language: "Automatic"))
             guard try Self.hasDigest(target, asset: asset) else { throw EngineError("The model download failed its integrity check.") }
             received += asset.bytes
@@ -209,7 +209,11 @@ actor OfficialModelStorage {
 }
 
 private final class ModelAssetTransfer: NSObject, URLSessionDownloadDelegate {
-    let asset: OfficialModelStorage.Asset
+    // Bound each large CDN transaction. A dropped connection only repeats the current range.
+    private static let chunkBytes: Int64 = 32 * 1024 * 1024
+    private let expectedBytes: Int64
+    private let expectedContentRange: String?
+    private let rangeHeader: String?
     let output: URL
     let received: Int64
     let total: Int64
@@ -224,8 +228,52 @@ private final class ModelAssetTransfer: NSObject, URLSessionDownloadDelegate {
         var lastUpdate = Date.distantPast
     }
 
-    init(asset: OfficialModelStorage.Asset, output: URL, received: Int64, total: Int64, onStatus: ModelStatus.Update?) {
-        self.asset = asset; self.output = output; self.received = received; self.total = total; self.onStatus = onStatus
+    private init(bytes: Int64, range: ClosedRange<Int64>? = nil, assetBytes: Int64 = 0,
+                 output: URL, received: Int64, total: Int64, onStatus: ModelStatus.Update?) {
+        expectedBytes = bytes
+        rangeHeader = range.map { "bytes=\($0.lowerBound)-\($0.upperBound)" }
+        expectedContentRange = range.map { "bytes \($0.lowerBound)-\($0.upperBound)/\(assetBytes)" }
+        self.output = output; self.received = received; self.total = total; self.onStatus = onStatus
+    }
+
+    static func fetch(_ asset: OfficialModelStorage.Asset, from source: URL, to target: URL, received: Int64,
+                      total: Int64, onStatus: ModelStatus.Update?) async throws {
+        // Loopback test fixtures exercise whole-file success, cancellation, and corruption.
+        guard source.scheme == "https", asset.bytes > chunkBytes else {
+            let transfer = ModelAssetTransfer(bytes: asset.bytes, output: target, received: received, total: total, onStatus: onStatus)
+            try await transfer.download(from: source)
+            return
+        }
+        let fm = FileManager.default
+        let temporary = target.deletingLastPathComponent().appending(path: ".part-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: temporary) }
+        guard fm.createFile(atPath: target.path, contents: nil) else { throw EngineError("The model file could not be staged.") }
+        let output = try FileHandle(forWritingTo: target)
+        defer { try? output.close() }
+        for offset in stride(from: Int64(0), to: asset.bytes, by: Int(chunkBytes)) {
+            let count = min(chunkBytes, asset.bytes - offset)
+            let range = offset...(offset + count - 1)
+            for attempt in 0...1 {
+                try Task.checkCancellation()
+                let transfer = ModelAssetTransfer(bytes: count, range: range, assetBytes: asset.bytes, output: temporary,
+                                                  received: received + offset, total: total, onStatus: onStatus)
+                do { try await transfer.download(from: source); break }
+                catch let error as URLError where attempt == 0 && [.timedOut, .networkConnectionLost, .cancelled].contains(error.code) {
+                    try Task.checkCancellation()
+                }
+            }
+            try appendFile(temporary, to: output)
+            try fm.removeItem(at: temporary)
+        }
+    }
+
+    private static func appendFile(_ source: URL, to output: FileHandle) throws {
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        while let bytes = try input.read(upToCount: 1_048_576), !bytes.isEmpty {
+            try Task.checkCancellation()
+            try output.write(contentsOf: bytes)
+        }
     }
 
     static func permits(_ url: URL, hosts: Set<String>) -> Bool {
@@ -244,7 +292,9 @@ private final class ModelAssetTransfer: NSObject, URLSessionDownloadDelegate {
         defer { session.invalidateAndCancel() }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let task = session.downloadTask(with: url)
+                var request = URLRequest(url: url)
+                if let rangeHeader { request.setValue(rangeHeader, forHTTPHeaderField: "Range") }
+                let task = session.downloadTask(with: request)
                 let start = state.withLock { info in
                     guard !info.cancelled else { return false }
                     info.task = task; info.completion = continuation
@@ -263,7 +313,13 @@ private final class ModelAssetTransfer: NSObject, URLSessionDownloadDelegate {
         let allowed: Set<String> = ["huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs-us-1.huggingface.co",
                                     "cdn-lfs.hf.co", "cdn-lfs-us-1.hf.co", "cas-bridge.xethub.hf.co", "us.aws.cdn.hf.co"]
         let fromTrustedHost = response.url.map { Self.permits($0, hosts: allowed) } == true
-        completionHandler(fromTrustedHost && request.url.map { Self.permits($0, hosts: allowed) } == true ? request : nil)
+        guard fromTrustedHost && request.url.map({ Self.permits($0, hosts: allowed) }) == true else {
+            completionHandler(nil)
+            return
+        }
+        var redirected = request
+        if let rangeHeader { redirected.setValue(rangeHeader, forHTTPHeaderField: "Range") }
+        completionHandler(redirected)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
@@ -274,7 +330,7 @@ private final class ModelAssetTransfer: NSObject, URLSessionDownloadDelegate {
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard totalBytesWritten <= asset.bytes, totalBytesExpectedToWrite <= asset.bytes else {
+        guard totalBytesWritten <= expectedBytes, totalBytesExpectedToWrite <= expectedBytes else {
             state.withLock { $0.result = .failure(EngineError("The model download exceeded its published size.")) }
             downloadTask.cancel()
             return
@@ -293,8 +349,10 @@ private final class ModelAssetTransfer: NSObject, URLSessionDownloadDelegate {
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         let result = Result {
-            guard (downloadTask.response as? HTTPURLResponse)?.statusCode == 200,
-                  try location.resourceValues(forKeys: [.fileSizeKey]).fileSize == Int(asset.bytes) else {
+            guard let response = downloadTask.response as? HTTPURLResponse,
+                  response.statusCode == (expectedContentRange == nil ? 200 : 206),
+                  response.value(forHTTPHeaderField: "Content-Range") == expectedContentRange,
+                  try location.resourceValues(forKeys: [.fileSizeKey]).fileSize == Int(expectedBytes) else {
                 throw EngineError("The model source returned an incomplete or unexpected file.")
             }
             try FileManager.default.moveItem(at: location, to: output)
@@ -308,7 +366,7 @@ private final class ModelAssetTransfer: NSObject, URLSessionDownloadDelegate {
             info.completion = nil
             info.task = nil
             if info.cancelled { return (completion, Result<Void, Error>.failure(CancellationError())) }
-            return (completion, info.result ?? .failure(EngineError("The model could not be downloaded. Check your connection and try again.")))
+            return (completion, info.result ?? .failure(error ?? EngineError("The model could not be downloaded. Check your connection and try again.")))
         }
         completion?.resume(with: result)
     }

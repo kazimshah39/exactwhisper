@@ -57,7 +57,7 @@ The host manages recordings and insertion. A manually installed manifest identif
 
 Plugins opens on a searchable Discover catalog with On-device and Network filters, Official and Community labels, and a separate Installed tab for setup, removal and manual manifest import. Existing API connections keep working. When OpenAI Compatible is installed, users can explicitly move a connection without changing its model, Keychain reference, saved audio approvals or workflow choices. The plugin supports multiple named connections with one or more manually entered transcription models each. Only the unchanged, verified first-party connector receives the selected connection’s endpoint and key over private stdin, after workflow approval. Manual and community v1 plugins don’t receive host credentials. The separate process is not a sandbox.
 
-The [local catalog milestone](../PluginRegistry/README.md) adds source-only submissions in the main repo, maintainer-built signed releases, and explicit installs from Discover. Syllaroute plugins remain speech-to-text only and use its executable contract. Public launch needs an authorized GitHub repo, fixed HTTPS feed, and the first reviewed release with accepted notarization. Manual imports remain separate.
+The [public plugin catalog](../PluginRegistry/README.md#public-catalog) uses source-only submissions in the main repo, maintainer-built Apple-notarized releases, and explicit installs from Discover. Syllaroute plugins remain speech-to-text only and use its executable contract. Manual imports remain separate.
 
 ## Dictionary boundary
 
