@@ -60,7 +60,11 @@ For direct QA, feed the signed executable a single LF-terminated JSON request, t
 
 The plugin has no network-dependent transcription path. Verify with a synthetic WAV and an egress-denied process (for example, `/usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)'` on the QA Mac). Measure a fresh process from launch to exit, including Core ML model loading; compare it against the host's 60-second deadline, not a warm inference-only benchmark.
 
-### Local QA result
+### Six-model release verification
+
+[The offline checker](verify-offline.py) verifies every staged file against its pinned size and SHA-256, then tests each requested model with networking denied. The signed 1.1.0 binary passed English with all six models, French with the European-language models, and Turkish with Nemotron in both explicit and automatic modes on an M4 Pro. First requests took 8.95–15.46 seconds with files already on disk. These are short fixture checks, not accuracy or cold-boot benchmarks.
+
+### Earlier v3-only QA
 
 - On an M4 Pro with macOS 26.7.3 and Xcode 26.5, a 2.77-second synthetic WAV returned `Local dictation works without an internet connection.` with networking denied. The first process using the staged model took 15.87 seconds; two subsequent fresh processes took 0.210 and 0.207 seconds with OS caches available. This was not a cold boot or an insertion-latency test.
 - The signed QA executable was 9,788,560 bytes (9.34 MiB). It passed strict Developer ID signature verification, was arm64-only with a macOS 26.0 minimum, and linked only macOS system libraries. The WAV was unchanged. Silence, missing model files, unsupported language, invalid WAV and malformed requests gave one v1 JSON reply and no stderr.

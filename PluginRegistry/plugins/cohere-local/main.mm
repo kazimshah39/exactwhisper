@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
 
 #include "cohere.h"
 #include "cohere_v2.h"
@@ -176,6 +177,11 @@ bool readWAV(const char* path, std::vector<float>& samples, bool& silent) {
 NSString* transcribeLegacy(const char* model, const std::vector<float>& samples, const char* language) {
     auto params = cohere_context_default_params();
     params.verbosity = 0;
+    // Match ggml's reduction capability check. Without reductions, the legacy
+    // graph's tensor views can lose their Metal buffers across CPU/GPU splits.
+    // Use the same model on the CPU instead of attempting partial GPU offload.
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    params.use_gpu = [device supportsFamily:MTLGPUFamilyApple7] || [device supportsFamily:MTLGPUFamilyMetal3];
     std::unique_ptr<cohere_context, decltype(&cohere_free)> context(cohere_init_from_file(model, params), cohere_free);
     if (!context) return nil;
     // A language mismatch in this backend normally substitutes a language.
