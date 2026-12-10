@@ -42,6 +42,7 @@ struct PluginCatalogEntry: Decodable, Identifiable, Sendable {
     }
 
     var officialPlugin: OfficialPlugin? { OfficialPlugin(rawValue: id.uuidString.lowercased()) }
+    var displayName: String { officialPlugin?.displayName ?? name }
     var isOfficial: Bool { officialPlugin != nil }
     var isConfigurable: Bool { officialPlugin == .compatible }
 
@@ -72,6 +73,15 @@ struct PluginCatalogEntry: Decodable, Identifiable, Sendable {
                 throw PluginCatalog.invalidCatalog
             }
         }
+    }
+
+    func canUpdate(_ installed: EngineConnection) -> Bool {
+        guard let officialPlugin, installed.officialPlugin == officialPlugin,
+              let current = installed.catalogVersion, let oldModels = installed.manifest?.models,
+              installed.destination == destination, Set(oldModels).isSubset(of: Set(models)),
+              sha256 != installed.catalogSHA256,
+              let newer = try? Self.systemVersion(version), let older = try? Self.systemVersion(current) else { return false }
+        return newer > older
     }
 
     var isCompatible: Bool {
@@ -205,7 +215,8 @@ struct PluginCatalog: Sendable {
         let policy = CatalogNetwork(original: url, allowAssetRedirect: isAsset && localAssetBase == nil)
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
-        config.timeoutIntervalForResource = 60
+        // Keep a short stall timeout, but allow a slow link to finish a verified package.
+        config.timeoutIntervalForResource = isAsset ? 180 : 60
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
@@ -269,13 +280,20 @@ struct ManagedPluginFiles {
         root.appending(path: "Plugins/Catalog/\(connectionID.uuidString.lowercased())/plugin")
     }
 
-    func stage(_ data: Data, entry: PluginCatalogEntry, connectionID: UUID) throws -> PluginManifest {
-        let final = executable(for: connectionID)
+    private func revision(for connectionID: UUID, digest: String) -> URL? {
+        guard digest.utf8.count == 64, digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+        return executable(for: connectionID).deletingLastPathComponent().appending(path: "plugin-\(digest)")
+    }
+
+    func stage(_ data: Data, entry: PluginCatalogEntry, connectionID: UUID, updating: Bool = false) throws -> PluginManifest {
+        let original = executable(for: connectionID)
+        guard let revision = revision(for: connectionID, digest: entry.sha256) else { throw PluginCatalog.invalidCatalog }
+        let final = updating ? revision : original
         let directory = final.deletingLastPathComponent()
-        let catalog = directory.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: catalog, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        guard owns(catalog) else { throw EngineError("The catalog folder is not an app-owned folder.") }
-        let temporary = catalog.appending(path: ".staging-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let catalogDirectory = directory.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: catalogDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guard owns(catalogDirectory) else { throw EngineError("The catalog folder is not an app-owned folder.") }
+        let temporary = catalogDirectory.appending(path: ".staging-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: temporary) }
         let binary = temporary.appending(path: "plugin")
@@ -283,14 +301,22 @@ struct ManagedPluginFiles {
         try Self.verify(binary, identifier: entry.identifier)
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: binary.path)
         let manifest = try entry.manifest(executable: final)
-        try FileManager.default.moveItem(at: temporary, to: directory)
+        if updating {
+            // A separate revision lets settings atomically switch the manifest and digest together.
+            // The old executable stays usable if saving settings fails or the app quits early.
+            guard owns(directory), owns(final), rename(binary.path, final.path) == 0 else {
+                throw EngineError("The new plugin could not be saved. The existing version is unchanged.")
+            }
+        } else {
+            try FileManager.default.moveItem(at: temporary, to: directory)
+        }
         return manifest
     }
 
     func verifiedOfficialExecutable(_ plugin: OfficialPlugin, installed: EngineConnection) throws -> URL {
-        let path = executable(for: installed.id)
-        guard installed.officialPlugin == plugin, installed.manifest?.executable == path.path,
-              let digest = installed.catalogSHA256, owns(path),
+        guard installed.officialPlugin == plugin, let manifest = installed.manifest,
+              let digest = installed.catalogSHA256, let path = managedPath(connectionID: installed.id, manifest: manifest, digest: digest),
+              owns(path),
               let size = try? path.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
               size.isRegularFile == true, let bytes = size.fileSize, (1...PluginCatalog.maxBinaryBytes).contains(bytes),
               let payload = try? Data(contentsOf: path), payload.count == bytes,
@@ -301,17 +327,25 @@ struct ManagedPluginFiles {
         return path
     }
 
-    func remove(connectionID: UUID, manifest: PluginManifest) throws {
-        let path = executable(for: connectionID)
-        let directory = path.deletingLastPathComponent()
-        guard path.path == manifest.executable, owns(directory), owns(path) else {
+    func remove(connectionID: UUID, manifest: PluginManifest, digest: String? = nil) throws {
+        guard let path = managedPath(connectionID: connectionID, manifest: manifest, digest: digest),
+              owns(path.deletingLastPathComponent()), owns(path) else {
             throw EngineError("The installed file is outside ExactWhisper’s catalog storage and was not removed.")
         }
+        let directory = path.deletingLastPathComponent()
         // Never recursively delete arbitrary contents, even if the file path has become a directory.
         if unlink(path.path) != 0, errno != ENOENT {
             throw EngineError("The managed executable could not be deleted.")
         }
         _ = rmdir(directory.path) // Only succeeds for an empty directory.
+    }
+
+    private func managedPath(connectionID: UUID, manifest: PluginManifest, digest: String?) -> URL? {
+        let original = executable(for: connectionID)
+        if original.path == manifest.executable { return original }
+        guard let digest, let revision = revision(for: connectionID, digest: digest),
+              revision.path == manifest.executable else { return nil }
+        return revision
     }
 
     private func owns(_ path: URL) -> Bool {
@@ -325,7 +359,7 @@ struct ManagedPluginFiles {
 
     static func verifyInstalled(_ executable: URL, pluginID: String) throws {
         // Previously installed bytes already have a pinned digest and publisher team.
-        // Discover installs only the current identifier; keep old installs working.
+        // Discover requires the current identifier for all new installs.
         do { try verify(executable, identifier: "com.kazim.exactwhisper.plugin.\(pluginID)") }
         catch { try verify(executable, identifier: LegacyIdentity.pluginIdentifier(pluginID)) }
     }

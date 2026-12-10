@@ -21,6 +21,7 @@ import time
 
 import engine_settings_checks as engine
 import session_checks as qa
+from settings_helpers import plugin_title
 
 COHERE = '61d6bab4-98bc-406a-b0fe-698df6d58419'
 FIXED = '4a4f28f0-680c-4248-9238-a8a9aaad941d'
@@ -55,7 +56,7 @@ class Release:
 
     @property
     def name(self):
-        return self.entry['name']
+        return plugin_title(self.entry)
 
     @property
     def uuid(self):

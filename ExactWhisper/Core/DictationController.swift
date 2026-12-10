@@ -78,6 +78,7 @@ final class DictationController {
     private(set) var busy = false
     private(set) var changingModelStorage = false
     private(set) var downloadingPluginModel = false
+    private(set) var updatingCatalogPlugin = false
     private(set) var recording = false
     var editingKey = false {
         didSet {
@@ -233,6 +234,42 @@ final class DictationController {
         }
     }
 
+    func updateCatalogPlugin(_ entry: PluginCatalogEntry, from catalog: PluginCatalog,
+                             onStatus: PluginInstallStatus.Update? = nil) async throws {
+        guard !readOnly else { throw EngineError("Settings are read-only.") }
+        guard !updatingCatalogPlugin, !busy, !changingModelStorage, !downloadingPluginModel else {
+            throw EngineError("Wait for dictation or model work to finish before updating this plugin.")
+        }
+        guard let installed = settings.connections.first(where: entry.canUpdate), let oldManifest = installed.manifest else {
+            throw EngineError("This update is no longer available for the installed plugin.")
+        }
+        updatingCatalogPlugin = true
+        defer { updatingCatalogPlugin = false }
+        let payload = try await catalog.verifiedArtifact(for: entry, onStatus: onStatus)
+        let storage = ManagedPluginFiles(root: files.root)
+        let manifest = try await Task.detached(priority: .userInitiated) {
+            try storage.stage(payload, entry: entry, connectionID: installed.id, updating: true)
+        }.value
+        do {
+            try Task.checkCancellation()
+            guard !busy, !changingModelStorage, !downloadingPluginModel else {
+                throw EngineError("Wait for dictation or model work to finish, then try the update again.")
+            }
+            guard var current = settings.connections.first(where: { $0.id == installed.id }), entry.canUpdate(current) else {
+                throw EngineError("This update is no longer available for the installed plugin.")
+            }
+            current.manifest = manifest
+            current.catalogVersion = entry.version
+            current.catalogSHA256 = entry.sha256
+            try replaceConnection(current)
+        } catch {
+            try? storage.remove(connectionID: installed.id, manifest: manifest, digest: entry.sha256)
+            throw error
+        }
+        do { try storage.remove(connectionID: installed.id, manifest: oldManifest, digest: installed.catalogSHA256) }
+        catch { settingsMessage = "Plugin updated, but the previous executable could not be deleted." }
+    }
+
     func install(_ manifest: PluginManifest) {
         guard !settings.connections.contains(where: { $0.manifest?.id == manifest.id }) else {
             settingsMessage = "A plugin with that ID is already installed."; return
@@ -370,14 +407,15 @@ final class DictationController {
         return await officialModels.status(model)
     }
 
-    func removeConnection(_ connection: EngineConnection) {
+    func removeConnection(_ requested: EngineConnection) {
+        guard let connection = settings.connections.first(where: { $0.id == requested.id }) else { return }
         if connection.officialPlugin == .compatible, !connectorProfiles.isEmpty {
             settingsMessage = "Remove the connections using OpenAI Compatible before uninstalling it."
             return
         }
         if (connection.kind == .plugin || connection.kind == .connector),
-           busy || changingModelStorage || (connection.officialPlugin?.isLocal == true && downloadingPluginModel) {
-            settingsMessage = "Wait for dictation or model work to finish before removing this plugin."
+           busy || updatingCatalogPlugin || changingModelStorage || (connection.officialPlugin?.isLocal == true && downloadingPluginModel) {
+            settingsMessage = "Wait for dictation, the plugin update or model work to finish before removing this plugin."
             return
         }
         update { state in
@@ -390,7 +428,7 @@ final class DictationController {
         if !settings.connections.contains(where: { $0.id == connection.id }) {
             tokens.remove(connection.tokenReference)
             if connection.catalogVersion != nil, let manifest = connection.manifest {
-                do { try ManagedPluginFiles(root: files.root).remove(connectionID: connection.id, manifest: manifest) }
+                do { try ManagedPluginFiles(root: files.root).remove(connectionID: connection.id, manifest: manifest, digest: connection.catalogSHA256) }
                 catch { settingsMessage = "Plugin removed from Settings, but its managed file could not be deleted. \(error.localizedDescription)" }
             }
         }
@@ -744,7 +782,7 @@ final class DictationController {
                 else { throw error }
                 if internetUnavailable && !isLoopbackDestination(destination) { throw error }
             }
-            let primaryFailure = "\(session.primary.connection.name): \(error.localizedDescription)"
+            let primaryFailure = "\(session.primary.label): \(error.localizedDescription)"
             show("Trying \(backup.label)", primaryFailure, phase: .fallback, engine: backup.display(for: session.shortcut.language))
             event("fallback", ["route": backup.label])
             let result = try await transcribe(backup, audio: session.recording, language: session.shortcut.language)

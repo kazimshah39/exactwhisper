@@ -12,6 +12,7 @@ import engine_settings_checks as engine
 import session_checks as qa
 from local_plugin_checks import DEFINITIONS, take
 from official_connector_checks import approve, press, set_field
+from settings_helpers import plugin_title
 
 
 def main():
@@ -63,10 +64,10 @@ def main():
             engine.wait_for_launch()
             qa.activate(qa.ID)
             press('settings.section.plugins')
-            engine.see(*(entry['name'] for entry in entries))
+            engine.see(*(plugin_title(entry) for entry in entries))
             installed_details = {}
             for entry in entries:
-                name, identifier = entry['name'], entry['id']
+                name, identifier = plugin_title(entry), entry['id']
                 detail = 'catalog.detail.' + identifier.upper()
                 install = 'catalog.install.' + identifier.upper()
                 engine.see(detail)
@@ -86,7 +87,7 @@ def main():
                 print(f'{name}: installed from Discover and verified Apple notarization; no model or network transcription started.', flush=True)
             qa.tool('click', qa.ID, 'plugins.tab.installed')
             for entry in entries:
-                name, identifier = entry['name'], entry['id']
+                name, identifier = plugin_title(entry), entry['id']
                 detail = installed_details[identifier]
                 engine.see('Installed Plugins', detail)
                 press(detail)
