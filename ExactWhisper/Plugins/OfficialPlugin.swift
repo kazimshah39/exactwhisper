@@ -6,6 +6,14 @@ enum OfficialPlugin: String, CaseIterable, Sendable {
     case cohere = "61d6bab4-98bc-406a-b0fe-698df6d58419"
     case compatible = "156b8506-fd90-481b-ad38-49d1eb6b2890"
 
+    var displayName: String {
+        switch self {
+        case .cohere: "Cohere Transcribe (Local)"
+        case .parakeet: "Parakeet"
+        case .compatible: "OpenAI Compatible"
+        }
+    }
+
     var isLocal: Bool { self != .compatible }
 
     var modelIDs: [OfficialLocalModel] {

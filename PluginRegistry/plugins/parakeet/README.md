@@ -1,4 +1,4 @@
-# ExactWhisper Parakeet TDT 0.6B v3
+# Parakeet
 
 A first-party Apple Silicon speech plugin. The executable uses the system Core ML runtime and [FluidAudio v0.17.5](https://github.com/FluidInference/FluidAudio/tree/0b1f46289fe27d95b5e66ad8be46e64f5ee02ae7). It transcribes locally and neither downloads models nor writes or retains audio or transcripts. No account, API key, remote fallback, or service process. See [notices](NOTICE.md) for the code, weights, and conversion licenses.
 

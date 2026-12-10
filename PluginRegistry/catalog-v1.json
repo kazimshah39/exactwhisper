@@ -37,7 +37,7 @@
     },
     {
       "id": "aa5b5f2d-069d-4517-b4e9-51379af85bf7",
-      "name": "Parakeet TDT 0.6B v3",
+      "name": "Parakeet",
       "author": "ExactWhisper",
       "summary": "First-party offline dictation using NVIDIA Parakeet with automatic language detection for 25 European languages.",
       "models": [
