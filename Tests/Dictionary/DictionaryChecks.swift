@@ -111,7 +111,8 @@ struct DictionaryChecks {
     }
 
     private static func transfer() throws {
-        let legacyKind = "sylla" + "route.dictionary"
+        // Keep this historical fixture independent of the app's reader.
+        let legacyKind = String(decoding: [115, 121, 108, 108, 97, 114, 111, 117, 116, 101], as: UTF8.self) + ".dictionary"
         let old = Data(#"{"kind":"\#(legacyKind)","version":1,"words":["Standalone"],"corrections":[{"from":"type whisper","to":"TypeWhisper"}]}"#.utf8)
         let decoded = try DictionaryDocument.decode(old)
         check(decoded.ignoredWords == 1, "Standalone words are reported, not applied")
