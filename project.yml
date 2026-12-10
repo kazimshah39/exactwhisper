@@ -21,6 +21,26 @@ targets:
         buildPhase: resources
       - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-2-model-files.json
         buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-2-q8_0-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-03-2026-q4_k-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-03-2026-q5_0-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-03-2026-q6_k-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-03-2026-q8_0-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/parakeet/parakeet-ultra-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/parakeet/fluid-speech-pro-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/parakeet/fluid-speech-mini-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/parakeet/parakeet-v2-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/parakeet/nemotron-streaming-model-files.json
+        buildPhase: resources
     info:
       path: build/Generated/ExactWhisper-Info.plist
       properties:
@@ -41,12 +61,12 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.kazim.exactwhisper
         EXACTWHISPER_PLUGIN_REPOSITORY: kazimshah39/exactwhisper
-        EXACTWHISPER_PLUGIN_CATALOG_URL: https://raw.githubusercontent.com/kazimshah39/exactwhisper/main/PluginRegistry/catalog-v1.json
+        EXACTWHISPER_PLUGIN_CATALOG_URL: https://raw.githubusercontent.com/kazimshah39/exactwhisper/main/PluginRegistry/full-models/catalog-v1.json
         EXACTWHISPER_DISPLAY_NAME: ExactWhisper
         ARCHS: arm64
         SWIFT_VERSION: "6.0"
         MARKETING_VERSION: "0.1.1"
-        CURRENT_PROJECT_VERSION: "5"
+        CURRENT_PROJECT_VERSION: "6"
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
     scheme:

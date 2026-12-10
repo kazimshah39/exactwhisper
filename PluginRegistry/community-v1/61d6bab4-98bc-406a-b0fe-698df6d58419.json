@@ -5,10 +5,15 @@
   "summary": "Transcribes dictation on this Mac with Cohere Transcribe 2 and Metal. Audio is not uploaded.",
   "models": [
     "cohere-transcribe-2-nano-q8_0",
-    "cohere-transcribe-2-q5_k"
+    "cohere-transcribe-2-q5_k",
+    "cohere-transcribe-2-q8_0",
+    "cohere-transcribe-03-2026-q4_k",
+    "cohere-transcribe-03-2026-q5_0",
+    "cohere-transcribe-03-2026-q6_k",
+    "cohere-transcribe-03-2026-q8_0"
   ],
   "destination": null,
-  "requirements": "Download the model you choose: Transcribe 2 Nano (504 MB, recommended) or Transcribe 2 (1.52 GB). ExactWhisper verifies the download. No account or internet connection is needed for transcription. Supports Arabic, German, Greek, English, Spanish, French, Italian, Japanese, Korean, Dutch, Polish, Portuguese, Vietnamese, and Chinese.",
+  "requirements": "Download Transcribe 2 Nano, either Transcribe 2 variant, or one of four Transcribe 03-2026 variants. The 03-2026 models need a language selected in the workflow. Each download is verified; no account or internet connection is needed for transcription.",
   "minimumMacOS": "26.0.0",
   "architecture": "arm64",
   "sourceDirectory": "PluginRegistry/plugins/cohere-local"

@@ -1,0 +1,8 @@
+[
+  {
+    "path": "cohere-transcribe-03-2026-q8_0.gguf",
+    "url": "https://huggingface.co/cstr/cohere-transcribe-03-2026-GGUF/resolve/2242638d5dfecc6f1dbe6c3a8713b97deb2e150f/cohere-transcribe-q8_0.gguf",
+    "bytes": 2423803520,
+    "sha256": "c8620cb182a7c04e311e6c24e478b94f7ecd7f1b5230bf39fffa8daf94644f51"
+  }
+]
