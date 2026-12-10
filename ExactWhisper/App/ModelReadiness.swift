@@ -8,6 +8,8 @@ final class ModelReadiness {
         let choice: ModelChoice
         let language: String?
 
+        var checksLanguage = true
+
         var id: Self { self }
         var isApple: Bool { choice.connectionID == EngineConnection.apple.id }
         var isPluginModel: Bool { OfficialLocalModel(rawValue: choice.model) != nil }
@@ -77,7 +79,7 @@ final class ModelReadiness {
     func verifyForEnablement(_ selection: Selection, controller: DictationController) async -> Bool {
         guard !isChanging(selection) else { return false }
         let revision = storageRevision
-        let value = await controller.modelStatus(selection.choice, language: selection.language)
+        let value = await controller.modelStatus(selection.choice, language: selection.language, checksLanguage: selection.checksLanguage)
         guard !Task.isCancelled, revision == storageRevision, !isChanging(selection), value != .unknown else { return false }
         checks[selection] = nil
         store(value, selection: selection)
@@ -89,7 +91,7 @@ final class ModelReadiness {
         let check = UUID()
         checks[selection] = check
         defer { if checks[selection] == check { checks[selection] = nil } }
-        let value = await controller.modelStatus(selection.choice, language: selection.language)
+        let value = await controller.modelStatus(selection.choice, language: selection.language, checksLanguage: selection.checksLanguage)
         guard !Task.isCancelled, checks[selection] == check, !isChanging(selection), value != .unknown else { return }
         store(value, selection: selection)
     }
@@ -139,7 +141,7 @@ final class ModelReadiness {
         operations[key]?.task = Task { [weak self] in
             var problem: String?
             do {
-                try await controller.prepare(selection.choice, language: selection.language) { [weak self] update in
+                try await controller.prepare(selection.choice, language: selection.language, checksLanguage: selection.checksLanguage) { [weak self] update in
                     await self?.receive(update, key: key, id: id)
                 }
             } catch {
@@ -148,7 +150,7 @@ final class ModelReadiness {
             // Recheck outside the cancelled task. Do not display a failure for Cancel,
             // and let macOS report if its shared Apple transfer is still active.
             let state = await Task.detached {
-                await controller.modelStatus(selection.choice, language: selection.language)
+                await controller.modelStatus(selection.choice, language: selection.language, checksLanguage: selection.checksLanguage)
             }.value
             guard let self, operations[key]?.id == id else { return }
             operations[key] = nil
@@ -189,7 +191,7 @@ final class ModelReadiness {
         defer { removing = nil; storageRevision &+= 1 }
         try await controller.changeModelStorage(selection.choice, appleLanguage: language)
         invalidateStatuses(for: selection, language: language)
-        let state = await controller.modelStatus(selection.choice, language: selection.language)
+        let state = await controller.modelStatus(selection.choice, language: selection.language, checksLanguage: selection.checksLanguage)
         store(state, selection: selection)
         if selection.choice == .whisper { hasWhisperDownload = false }
         else { reservedAppleLanguages = await LocalSpeech.reservedLanguageTags() }

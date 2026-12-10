@@ -396,13 +396,14 @@ final class DictationController {
         return .unavailable(language: request.language, reason: "The old Whisper model is unavailable. Choose an engine in Plugins → Discover.")
     }
 
-    private func pluginModelStatus(_ connection: EngineConnection, modelID: String, language: String?) async -> ModelStatus {
+    private func pluginModelStatus(_ connection: EngineConnection, modelID: String, language: String?,
+                                   checksLanguage: Bool) async -> ModelStatus {
         guard let plugin = connection.officialPlugin, plugin.isLocal else { return .configured }
         guard let model = plugin.localModel(modelID) else {
             return .unavailable(language: language, reason: "This model is unavailable in this build.")
         }
-        guard model.supports(language: language) else {
-            return .unavailable(language: language, reason: "This model does not support the workflow language.")
+        if checksLanguage, let problem = model.languageProblem(language) {
+            return .unavailable(language: language, reason: problem)
         }
         return await officialModels.status(model)
     }
@@ -464,7 +465,8 @@ final class DictationController {
             .filter { $0 != excluded && ($0 != .whisper || $0 == saved) }
     }
 
-    func prepare(_ choice: ModelChoice, language: String?, onStatus: ModelStatus.Update? = nil) async throws {
+    func prepare(_ choice: ModelChoice, language: String?, checksLanguage: Bool = true,
+                 onStatus: ModelStatus.Update? = nil) async throws {
         guard let connection = engine(for: choice) else { return }
         let request = EngineRequest(audioURL: files.newRecording(), model: choice.model, language: language)
         switch connection.kind {
@@ -472,9 +474,8 @@ final class DictationController {
         case .whisper: throw EngineError("New Whisper downloads are no longer offered. Choose a local plugin in Discover.")
         case .plugin:
             guard let plugin = connection.officialPlugin, plugin.isLocal else { return }
-            guard let model = plugin.localModel(choice.model), model.supports(language: language) else {
-                throw EngineError("This model is unavailable for the workflow language.")
-            }
+            guard let model = plugin.localModel(choice.model) else { throw EngineError("This model is unavailable in this build.") }
+            if checksLanguage, let problem = model.languageProblem(language) { throw EngineError(problem) }
             guard !changingModelStorage, !downloadingPluginModel else { throw EngineError("Wait for the current model operation to finish.") }
             // A download stages only its own model. Other ready models remain usable.
             downloadingPluginModel = true
@@ -484,7 +485,7 @@ final class DictationController {
         }
     }
 
-    func modelStatus(_ choice: ModelChoice, language: String?) async -> ModelStatus {
+    func modelStatus(_ choice: ModelChoice, language: String?, checksLanguage: Bool = true) async -> ModelStatus {
         guard let connection = engine(for: choice) else {
             return .unavailable(language: language, reason: "The engine or model is no longer configured.")
         }
@@ -492,7 +493,7 @@ final class DictationController {
         return switch connection.kind {
         case .apple: await LocalSpeech.status(request)
         case .whisper: await legacyWhisperStatus(request)
-        case .plugin: await pluginModelStatus(connection, modelID: choice.model, language: language)
+        case .plugin: await pluginModelStatus(connection, modelID: choice.model, language: language, checksLanguage: checksLanguage)
         case .api, .connector: .configured
         }
     }
@@ -556,7 +557,8 @@ final class DictationController {
         catch { settingsMessage = "Couldn’t discard this recording." }
     }
 
-    func retry(_ take: RecoveryTake, using alternative: ModelChoice? = nil, permission: RemotePermission? = nil) {
+    func retry(_ take: RecoveryTake, using alternative: ModelChoice? = nil, permission: RemotePermission? = nil,
+               language override: String? = nil) {
         guard !busy, !changingModelStorage else { return }
         refreshRecovery()
         guard recovery.contains(where: { $0.id == take.id }) else {
@@ -567,18 +569,24 @@ final class DictationController {
         guard alternative != nil || canRetryOriginal(take), let route = approvedRoute(choice, permission: permission) else {
             show("Choose an engine", "Select an available engine to retry this recording."); return
         }
+        let language = override ?? take.shortcut.language
+        if let problem = route.connection.officialPlugin?.localModel(choice.model)?.languageProblem(language) {
+            show("Choose a language", problem); return
+        }
         let audio = recoveryStore.audio(for: take)
         let dictionary = settings.dictionary
         busy = true
-        show("Retrying saved recording…", route.label, phase: .processing, engine: route.display(for: take.shortcut.language))
+        show("Retrying saved recording…", route.label, phase: .processing, engine: route.display(for: language))
         task = Task { [weak self] in
             guard let self else { return }
             defer { self.busy = false; self.task = nil; self.refreshRecovery() }
             do {
                 try Task.checkCancellation()
-                let raw = try await self.transcribe(route, audio: audio, language: take.shortcut.language)
+                let raw = try await self.transcribe(route, audio: audio, language: language)
                 try Task.checkCancellation()
-                let corrected = self.format(raw, with: take.shortcut, library: dictionary)
+                var shortcut = take.shortcut
+                shortcut.language = language
+                let corrected = self.format(raw, with: shortcut, library: dictionary)
                 let rawEmpty = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 if !corrected.isEmpty { self.lastResult = corrected }
                 do {
@@ -646,6 +654,11 @@ final class DictationController {
         guard let primary = approvedRoute(shortcut.primary, permission: shortcut.primaryPermission) else {
             // Preserve the take and offer the pre-approved fallback when the primary is missing.
             startUnavailable(shortcut)
+            return
+        }
+        if let problem = primary.connection.officialPlugin?.localModel(shortcut.primary.model)?.languageProblem(shortcut.language) {
+            show("Finish shortcut setup", "\(problem) Open Workflows to update “\(shortcut.name)”. Nothing was recorded.")
+            event("setupRequired")
             return
         }
         begin(shortcut, primary: primary)
@@ -845,9 +858,8 @@ final class DictationController {
         case .plugin:
             guard let manifest = route.connection.manifest else { throw EngineError("The plugin is unavailable.") }
             if let plugin = route.connection.officialPlugin, plugin.isLocal {
-                guard let model = plugin.localModel(request.model), model.supports(language: language) else {
-                    throw EngineError("This model is unavailable for the workflow language.")
-                }
+                guard let model = plugin.localModel(request.model) else { throw EngineError("This model is unavailable in this build.") }
+                if let problem = model.languageProblem(language) { throw EngineError(problem) }
                 let path = try await officialModels.pathForTake(model)
                 _ = try ManagedPluginFiles(root: files.root).verifiedOfficialExecutable(plugin, installed: route.connection)
                 return try await PluginSpeech.transcribe(request, manifest: manifest, settings: ["modelPath": path.path])

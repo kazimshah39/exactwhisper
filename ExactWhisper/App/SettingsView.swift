@@ -275,12 +275,30 @@ struct SettingsView: View {
 
 struct LanguagePicker: View {
     @Binding var language: String?
+    var model: OfficialLocalModel? = nil
+
+    private static let standard = ["en": "en-US", "fr": "fr-FR", "tr": "tr-TR"]
+    private var choices: [String] {
+        (model?.languageCodes ?? ["en", "fr", "tr"]).map { Self.standard[$0] ?? $0 }
+            .sorted { label($0).localizedStandardCompare(label($1)) == .orderedAscending }
+    }
+
+    private func label(_ value: String) -> String {
+        let code = String(value.prefix { $0 != "-" && $0 != "_" })
+        return Locale.current.localizedString(forLanguageCode: code) ?? value
+    }
+
     var body: some View {
+        let tags = choices
         Picker("Language", selection: $language) {
-            Text("Automatic / System").tag(String?.none)
-            Text("English").tag(String?.some("en-US"))
-            Text("French").tag(String?.some("fr-FR"))
-            Text("Turkish").tag(String?.some("tr-TR"))
+            if model?.requiresLanguage != true || language == nil {
+                Text(model?.requiresLanguage == true ? "Choose a language" : "Automatic / System").tag(String?.none)
+            }
+            if let language, !tags.contains(language) {
+                Text(model?.supports(language: language) == false ? "\(label(language)) (not supported)" : label(language))
+                    .tag(Optional(language))
+            }
+            ForEach(tags, id: \.self) { tag in Text(label(tag)).tag(Optional(tag)) }
         }
     }
 }
@@ -317,7 +335,9 @@ private struct WorkflowEditor: View {
                         shortcut.primaryPermission = nil
                         if shortcut.backup == current { shortcut.backup = nil; shortcut.backupPermission = nil }
                     }
-                    LanguagePicker(language: $shortcut.language).accessibilityIdentifier("workflow.language")
+                    LanguagePicker(language: $shortcut.language,
+                                   model: controller.engine(for: shortcut.primary)?.officialPlugin?.localModel(shortcut.primary.model))
+                        .accessibilityIdentifier("workflow.language")
                     if !canEnable && primaryStatus != .checking {
                         ModelSetupStatus(controller: controller, readiness: readiness, selection: primarySelection)
                     }
@@ -456,6 +476,11 @@ private struct RecoveryEnginePicker: View {
     let take: RecoveryTake
     @State var choice: ModelChoice
     @State private var status: ModelStatus = .checking
+    @State private var languageOverride: String?
+
+    private var model: OfficialLocalModel? { controller.engine(for: choice)?.officialPlugin?.localModel(choice.model) }
+    private var language: String? { languageOverride ?? take.shortcut.language }
+    private var selection: ModelReadiness.Selection { .init(choice: choice, language: language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -464,7 +489,11 @@ private struct RecoveryEnginePicker: View {
                 ForEach(controller.choices(retaining: take.shortcut.primary), id: \.self) { item in
                     Text(controller.choiceName(item)).tag(item)
                 }
-            }.accessibilityIdentifier("recovery.engine")
+            }.accessibilityIdentifier("recovery.engine").onChange(of: choice) { _, _ in languageOverride = nil }
+            if let model, model.languageProblem(take.shortcut.language) != nil {
+                LanguagePicker(language: Binding(get: { language }, set: { languageOverride = $0 }), model: model)
+                    .accessibilityIdentifier("recovery.language")
+            }
             let connection = controller.engine(for: choice)
             let localModel = connection?.isLocalModel == true || connection?.officialPlugin?.isLocal == true
             let approval = controller.remoteApproval(for: choice)
@@ -476,18 +505,18 @@ private struct RecoveryEnginePicker: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(approval == nil ? "Transcribe" : "Send & Retry") {
-                    controller.retry(take, using: choice, permission: approval)
+                    controller.retry(take, using: choice, permission: approval, language: languageOverride)
                     dismiss()
                 }.buttonStyle(.borderedProminent)
                     .disabled(connection == nil || (localModel && !status.isReadyOffline))
                     .accessibilityIdentifier("recovery.transcribe")
             }
         }.padding(22).frame(width: 470)
-        .task(id: choice) {
+        .task(id: selection) {
             status = .checking
-            let current = choice
-            let checked = await controller.modelStatus(current, language: take.shortcut.language)
-            if !Task.isCancelled && choice == current { status = checked }
+            let current = selection
+            let checked = await controller.modelStatus(current.choice, language: current.language)
+            if !Task.isCancelled && selection == current { status = checked }
         }
     }
 }
