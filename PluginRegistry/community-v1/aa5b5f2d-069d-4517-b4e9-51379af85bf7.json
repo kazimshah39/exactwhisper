@@ -4,10 +4,15 @@
   "author": "ExactWhisper",
   "summary": "First-party offline dictation using NVIDIA Parakeet with automatic language detection for 25 European languages.",
   "models": [
-    "parakeet-tdt-0.6b-v3"
+    "parakeet-ultra",
+    "parakeet-tdt-0.6b-v3",
+    "fluid-speech-pro",
+    "fluid-speech-mini",
+    "parakeet-tdt-0.6b-v2",
+    "nemotron-3.5-asr-streaming-0.6b"
   ],
   "destination": null,
-  "requirements": "Apple Silicon and separately installed Core ML model files. No account or credentials. Network needed only to obtain the model files.",
+  "requirements": "Download each model separately. TDT v2 and Fluid Speech Mini are English-only; Ultra, TDT v3, Fluid Speech Pro, and Nemotron are multilingual. All models transcribe on this Mac after recording stops. No account needed.",
   "minimumMacOS": "26.0.0",
   "architecture": "arm64",
   "sourceDirectory": "PluginRegistry/plugins/parakeet"

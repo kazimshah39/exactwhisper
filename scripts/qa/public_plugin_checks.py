@@ -24,7 +24,7 @@ def main():
     qa.APP = args.app.resolve()
     qa.EVIDENCE = qa.ROOT / 'build/public-plugin-launch/native-events'
     qa.EVIDENCE.mkdir(parents=True, exist_ok=True)
-    entries = json.loads((qa.ROOT / 'PluginRegistry/catalog-v1.json').read_bytes())['plugins']
+    entries = json.loads((qa.ROOT / 'PluginRegistry/full-models/catalog-v1.json').read_bytes())['plugins']
     assert len(entries) == 3
     if args.connector_only:
         entries = [e for e in entries if e['name'] == 'OpenAI Compatible']

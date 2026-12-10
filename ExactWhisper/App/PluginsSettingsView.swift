@@ -334,7 +334,7 @@ struct PluginsSettingsView: View {
         guard let connection, let plugin = connection.officialPlugin, plugin.isLocal else { return [] }
         return Set(connection.models.compactMap { id in
             guard plugin.localModel(id) != nil else { return nil }
-            return .init(choice: .init(connectionID: connection.id, model: id), language: nil)
+            return .init(choice: .init(connectionID: connection.id, model: id), language: nil, checksLanguage: false)
         })
     }
 

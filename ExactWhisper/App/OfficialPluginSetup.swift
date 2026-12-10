@@ -18,7 +18,7 @@ struct OfficialModelSetup: View {
     }
 
     private func selection(for model: OfficialLocalModel) -> ModelReadiness.Selection {
-        .init(choice: .init(connectionID: connection.id, model: model.rawValue), language: nil)
+        .init(choice: .init(connectionID: connection.id, model: model.rawValue), language: nil, checksLanguage: false)
     }
 
     var body: some View {
@@ -45,8 +45,8 @@ struct OfficialModelSetup: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.displayName).fontWeight(.medium)
-                    if model == .cohereNano || model == .cohereFull {
-                        Text(model == .cohereNano ? "Recommended · Smaller download" : "Larger model")
+                    if let note = model.note {
+                        Text(note)
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -63,6 +63,9 @@ struct OfficialModelSetup: View {
                 modelProgress(status, model: model)
             } else {
                 ModelStatusLabel(status: status, showsLanguage: false, usesNeutralText: true)
+            }
+            if model.requiresLanguage {
+                Text("Choose a language in the workflow.").font(.caption).foregroundStyle(.secondary)
             }
             if sharedLanguages == nil { languageList(model.languageCodes) }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("officialModel.row.\(model.rawValue)")
