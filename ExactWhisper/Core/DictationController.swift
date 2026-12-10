@@ -1,0 +1,861 @@
+import AppKit
+import Network
+import Observation
+
+@MainActor @Observable
+final class DictationController {
+    static let pasteKeyID = UUID(uuidString: "718EA428-8F3C-4A06-A00A-000000000003")!
+
+    struct Notice: Equatable {
+        var label: String
+        var message: String
+        enum Phase { case recording, processing, fallback, inserting, message }
+        var phase: Phase = .message
+        var engine: String? = nil
+        var canCancel: Bool { phase == .recording || phase == .processing || phase == .fallback }
+    }
+
+    private struct Route {
+        let choice: ModelChoice
+        let connection: EngineConnection
+        var label: String { connection.label(choice.model) }
+
+        func display(for language: String?) -> String {
+            let requested = try? SpeechInput.languageTag(language)
+            let resolved: String?
+            switch connection.kind {
+            case .apple: resolved = requested ?? Locale.current.identifier(.bcp47)
+            case .whisper: resolved = requested.map { String($0.prefix { $0 != "-" }).lowercased() }
+            case .api, .plugin, .connector: resolved = requested
+            }
+            guard let resolved else { return "\(label) · Automatic language" }
+            return "\(label) · \(Locale.current.localizedString(forIdentifier: resolved) ?? resolved)"
+        }
+    }
+
+    private struct Session {
+        let id = UUID()
+        let shortcut: DictationShortcut
+        let primary: Route
+        let backup: Route?
+        let target: InsertionTarget?
+        let dictionary: DictionaryLibrary
+        let recording: URL
+        let started = ContinuousClock.now
+    }
+
+    @ObservationIgnored private let files: AppFiles
+    @ObservationIgnored private let recoveryStore: RecoveryStore
+    @ObservationIgnored private let tokens: Tokens
+    @ObservationIgnored private let officialModels: OfficialModelStorage
+    @ObservationIgnored private let hotkeys = HotkeyRegistry()
+    @ObservationIgnored private let escape = DictationEscape()
+    @ObservationIgnored private let mic = Microphone()
+    @ObservationIgnored private let network = NWPathMonitor()
+    @ObservationIgnored private var internetUnavailable = false
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var preparation: Task<Void, Never>?
+    @ObservationIgnored private var expiry: Task<Void, Never>?
+    @ObservationIgnored private var session: Session?
+    @ObservationIgnored private var readOnly = false
+    @ObservationIgnored private var permissionRequested = false
+    @ObservationIgnored private var lastKeyboardPermission: Bool?
+    @ObservationIgnored private let fixture: URL?
+    @ObservationIgnored private let qaDirectory: URL?
+    @ObservationIgnored var onNotice: ((Notice?) -> Void)?
+
+    private(set) var settings: AppSettings
+    var settingsMessage: String?
+    private(set) var problems: [UUID: String] = [:]
+    private(set) var notice: Notice? {
+        didSet {
+            updateEscape()
+            onNotice?(notice)
+        }
+    }
+    private(set) var recovery: [RecoveryTake] = []
+    private(set) var lastResult: String?
+    private(set) var busy = false
+    private(set) var changingModelStorage = false
+    private(set) var downloadingPluginModel = false
+    private(set) var recording = false
+    var editingKey = false {
+        didSet {
+            updateEscape()
+            refreshBindings()
+        }
+    }
+
+    init(files: AppFiles = .live()) {
+        self.files = files
+        self.recoveryStore = RecoveryStore(folder: files.recovery)
+        let appID = Bundle.main.bundleIdentifier ?? "com.kazim.exactwhisper"
+        let tokens = Tokens(service: appID)
+        self.tokens = tokens
+        self.officialModels = OfficialModelStorage(root: files.root)
+        #if DEBUG
+        let isQA = (Bundle.main.bundleIdentifier ?? "").hasSuffix(".qa")
+        let environment = ProcessInfo.processInfo.environment
+        self.fixture = isQA ? environment["EXACTWHISPER_QA_WAV"].map { URL(filePath: $0) } : nil
+        self.qaDirectory = isQA ? environment["EXACTWHISPER_QA_EVIDENCE"].map { URL(filePath: $0) } : nil
+        #else
+        self.fixture = nil
+        self.qaDirectory = nil
+        #endif
+        settings = AppSettings()
+        do {
+            if appID == "com.kazim.exactwhisper", files.root == AppFiles.live().root {
+                let source = AppFiles(root: files.root.deletingLastPathComponent()
+                    .appending(path: LegacyIdentity.bundleID, directoryHint: .isDirectory))
+                let previous = Tokens(service: LegacyIdentity.bundleID)
+                let migrated = try ProfileMigration.copy(from: source, to: files, canReadSource: {
+                    NSRunningApplication.runningApplications(withBundleIdentifier: LegacyIdentity.bundleID).isEmpty
+                }, copyKey: { tokens.copyIfAvailable($0, from: previous) })
+                if let migrated, !migrated.unavailableKeys.isEmpty {
+                    settingsMessage = "Settings moved. In Plugins → Installed, re-enter any API keys that didn’t transfer."
+                }
+            }
+            try files.prepare()
+            try files.clearPreviousWork()
+            if FileManager.default.fileExists(atPath: files.settings.path) {
+                settings = try JSONFiles.read(AppSettings.self, from: files.settings)
+            }
+        } catch {
+            readOnly = true
+            settingsMessage = (error as? EngineError)?.localizedDescription ??
+                "Settings or local storage couldn’t be opened. Existing files were left untouched."
+        }
+        refreshRecovery()
+        refreshBindings()
+        network.pathUpdateHandler = { [weak self] path in
+            let unavailable = path.status == .unsatisfied
+            Task { @MainActor in self?.internetUnavailable = unavailable }
+        }
+        network.start(queue: DispatchQueue(label: "ExactWhisper.BackupReachability"))
+    }
+
+    deinit { network.cancel() }
+
+    private var engines: [EngineConnection] { [.apple, .whisper] + settings.connections }
+    var connectorProfiles: [EngineConnection] { settings.connections.filter { $0.kind == .connector } }
+    var compatiblePlugin: EngineConnection? { settings.connections.first { $0.officialPlugin == .compatible } }
+    var microphoneAuthorized: Bool { Microphone.authorized || fixture != nil }
+    var microphoneLevel: Double { mic.level() }
+    var accessibilityAuthorized: Bool { TextInsertion.accessibilityAuthorized }
+
+    func requestMicrophone() async {
+        guard !permissionRequested else { return }
+        permissionRequested = true
+        let allowed = await Microphone.requestAccess()
+        permissionRequested = false
+        settingsMessage = allowed ? "Microphone access granted." : "Allow microphone access in System Settings → Privacy & Security → Microphone."
+    }
+
+    func requestAccessibility() { TextInsertion.requestAccessibility() }
+
+    private var usesKeyboardMonitoring: Bool {
+        settings.shortcuts.contains { $0.enabled && $0.key.map(HotkeyRegistry.requiresMonitoring) == true }
+            || settings.pasteLastKey.map(HotkeyRegistry.requiresMonitoring) == true
+    }
+
+    var keyboardPermissionState: (granted: Bool, operational: Bool)? {
+        guard usesKeyboardMonitoring else { return nil }
+        return (HotkeyRegistry.hasStandaloneMonitoringPermission, hotkeys.standaloneMonitoringActive)
+    }
+
+    func requestKeyboardPermission() { _ = CGRequestListenEventAccess() }
+
+    func refreshPermissionBindingsIfNeeded() {
+        guard usesKeyboardMonitoring, !busy, !editingKey else { return }
+        let granted = HotkeyRegistry.hasStandaloneMonitoringPermission
+        if lastKeyboardPermission != granted { refreshBindings() }
+    }
+
+    func update(_ changes: (inout AppSettings) -> Void) {
+        guard !readOnly else { settingsMessage = "Settings are read-only until local storage can be opened."; return }
+        var candidate = settings
+        changes(&candidate)
+        guard candidate != settings else { return }
+        do {
+            try JSONFiles.write(candidate, to: files.settings)
+            let register = candidate.pasteLastKey != settings.pasteLastKey ||
+                candidate.shortcuts.map { $0.enabled ? $0.key?.binding(for: $0.id) : nil } !=
+                settings.shortcuts.map { $0.enabled ? $0.key?.binding(for: $0.id) : nil } ||
+                candidate.shortcuts.map(\.mode) != settings.shortcuts.map(\.mode)
+            let escapeChanged = candidate.escapeCancelsDictation != settings.escapeCancelsDictation
+            settings = candidate
+            if escapeChanged { updateEscape() }
+            settingsMessage = nil
+            if register { refreshBindings() }
+        } catch { settingsMessage = "Couldn’t save settings. The previous settings are still in use." }
+    }
+
+    func savePluginSettings(_ options: [String: String], connection: EngineConnection) throws {
+        try PluginSpeech.validate(settings: options)
+        update {
+            guard let i = $0.connections.firstIndex(where: { $0.id == connection.id && $0.kind == .plugin }) else { return }
+            $0.connections[i].pluginSettings = options.isEmpty ? nil : options
+        }
+        guard settings.connections.first(where: { $0.id == connection.id })?.pluginSettings ?? [:] == options else {
+            throw EngineError(settingsMessage ?? "The plugin settings couldn’t be saved.")
+        }
+    }
+
+    func hasPlugin(_ id: UUID) -> Bool {
+        settings.connections.contains { $0.manifest?.id == id.uuidString.lowercased() }
+    }
+
+    func installCatalogPlugin(_ entry: PluginCatalogEntry, from catalog: PluginCatalog,
+                              onStatus: PluginInstallStatus.Update? = nil) async throws {
+        guard !readOnly else { throw EngineError("Settings are read-only.") }
+        guard !hasPlugin(entry.id) else { throw EngineError("A plugin with that ID is already installed.") }
+        let payload = try await catalog.verifiedArtifact(for: entry, onStatus: onStatus)
+        try Task.checkCancellation()
+        guard !hasPlugin(entry.id) else { throw EngineError("A plugin with that ID is already installed.") }
+        let id = UUID()
+        let storage = ManagedPluginFiles(root: files.root)
+        // Signature verification touches disk; keep Settings responsive while it runs.
+        let manifest = try await Task.detached(priority: .userInitiated) {
+            try storage.stage(payload, entry: entry, connectionID: id)
+        }.value
+        do {
+            try Task.checkCancellation()
+            guard !hasPlugin(entry.id) else { throw EngineError("A plugin with that ID is already installed.") }
+        } catch {
+            try storage.remove(connectionID: id, manifest: manifest)
+            throw error
+        }
+        update { $0.connections.append(.init(id: id, name: manifest.name, kind: .plugin, manifest: manifest,
+                                             catalogVersion: entry.version, catalogSHA256: entry.sha256)) }
+        guard settings.connections.contains(where: { $0.id == id }) else {
+            try storage.remove(connectionID: id, manifest: manifest)
+            throw EngineError(settingsMessage ?? "The plugin could not be saved.")
+        }
+    }
+
+    func install(_ manifest: PluginManifest) {
+        guard !settings.connections.contains(where: { $0.manifest?.id == manifest.id }) else {
+            settingsMessage = "A plugin with that ID is already installed."; return
+        }
+        update { $0.connections.append(.init(id: UUID(), name: manifest.name, kind: .plugin, manifest: manifest)) }
+    }
+
+    func saveAPI(id: UUID?, name: String, endpoint: String, model: String, key: String) throws {
+        guard !readOnly else { throw EngineError("Settings are read-only.") }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canonical = try CompatibleAPI.validate(endpoint: endpoint.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !name.isEmpty, name.count <= 80, !model.isEmpty, model.count <= 128 else {
+            throw EngineError("Enter a name and model (up to 80 and 128 characters).")
+        }
+        guard key.utf8.count <= 4096, key.utf8.allSatisfy({ (33...126).contains($0) }) else {
+            throw EngineError("The API key is not valid.")
+        }
+        let previous = settings.connections.first { $0.id == id && $0.kind == .api }
+        let sameEndpoint = previous?.endpoint == canonical.absoluteString
+        let tokenID = key.isEmpty ? (sameEndpoint ? previous?.tokenReference : nil) : try tokens.save(key)
+        let updated = EngineConnection(id: previous?.id ?? UUID(), name: name, kind: .api,
+            endpoint: canonical.absoluteString, configuredModel: model, tokenReference: tokenID)
+        update {
+            if let i = $0.connections.firstIndex(where: { $0.id == updated.id }) { $0.connections[i] = updated }
+            else { $0.connections.append(updated) }
+            if previous?.endpoint != updated.endpoint {
+                for index in $0.shortcuts.indices {
+                    if $0.shortcuts[index].primary.connectionID == updated.id {
+                        $0.shortcuts[index].primaryPermission = nil
+                    }
+                    if $0.shortcuts[index].backup?.connectionID == updated.id {
+                        $0.shortcuts[index].backupPermission = nil
+                    }
+                }
+            }
+        }
+        guard settings.connections.contains(updated) else {
+            if !key.isEmpty { tokens.remove(tokenID) }
+            throw EngineError(settingsMessage ?? "The connection couldn’t be saved.")
+        }
+        if let previous, previous.tokenReference != tokenID { tokens.remove(previous.tokenReference) }
+    }
+
+    func moveToCompatible(_ legacy: EngineConnection) throws {
+        guard !busy, !readOnly, let installed = compatiblePlugin,
+              let current = settings.connections.first(where: { $0.id == legacy.id }), current.kind == .api,
+              !current.models.isEmpty, let endpoint = current.endpoint,
+              try CompatibleAPI.validate(endpoint: endpoint).absoluteString == endpoint else {
+            throw EngineError("This connection can’t be moved right now.")
+        }
+        _ = try ManagedPluginFiles(root: files.root).verifiedOfficialExecutable(.compatible, installed: installed)
+        var moved = current
+        moved.kind = .connector
+        moved.connectorModels = current.models
+        moved.configuredModel = nil
+        try replaceConnection(moved)
+    }
+
+    func saveConnector(id: UUID?, name: String, endpoint: String, models: [String], key: String,
+                       clearKey: Bool = false) throws {
+        guard !busy, !readOnly, let installed = compatiblePlugin else {
+            throw EngineError("Install OpenAI Compatible and wait for any dictation to finish.")
+        }
+        _ = try ManagedPluginFiles(root: files.root).verifiedOfficialExecutable(.compatible, installed: installed)
+        let previous = connectorProfiles.first { $0.id == id }
+        guard id == nil || previous != nil else { throw EngineError("This connection was removed.") }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let models = models.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canonical = try CompatibleAPI.validate(endpoint: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)).absoluteString
+        guard (1...80).contains(name.count), (1...32).contains(models.count), Set(models).count == models.count,
+              models.allSatisfy({ SpeechRouteSupport.valid($0, maxBytes: 200) }) else {
+            throw EngineError("Enter a name and 1–32 unique transcription model IDs, one per line.")
+        }
+        guard key.utf8.count <= 4096, key.utf8.allSatisfy({ (33...126).contains($0) }) else {
+            throw EngineError("The API key is not valid.")
+        }
+        let savedKey = key.isEmpty || clearKey ? nil : try tokens.save(key)
+        let keptKey = !clearKey && canonical == previous?.endpoint ? previous?.tokenReference : nil
+        let profile = EngineConnection(id: id ?? UUID(), name: name, kind: .connector, endpoint: canonical,
+                                       tokenReference: savedKey ?? keptKey, connectorModels: models)
+        do { try replaceConnection(profile, comparedTo: previous) }
+        catch { tokens.remove(savedKey); throw error }
+        if previous?.tokenReference != profile.tokenReference { tokens.remove(previous?.tokenReference) }
+    }
+
+    private func replaceConnection(_ connection: EngineConnection, comparedTo previous: EngineConnection? = nil) throws {
+        update { state in
+            if let index = state.connections.firstIndex(where: { $0.id == connection.id }) { state.connections[index] = connection }
+            else { state.connections.append(connection) }
+            guard let previous else { return }
+            for index in state.shortcuts.indices {
+                func invalid(_ route: ModelChoice) -> Bool {
+                    route.connectionID == connection.id && (previous.endpoint != connection.endpoint || !connection.models.contains(route.model))
+                }
+                if invalid(state.shortcuts[index].primary) { state.shortcuts[index].primaryPermission = nil }
+                if let backup = state.shortcuts[index].backup, invalid(backup) { state.shortcuts[index].backupPermission = nil }
+            }
+        }
+        guard settings.connections.contains(connection) else {
+            throw EngineError(settingsMessage ?? "The connection couldn’t be saved.")
+        }
+    }
+
+    func changeModelStorage(_ choice: ModelChoice, appleLanguage: String?) async throws {
+        guard !busy, !changingModelStorage, !downloadingPluginModel else {
+            throw EngineError("Wait for dictation or model work to finish before removing the download.")
+        }
+        changingModelStorage = true
+        defer { changingModelStorage = false }
+        if choice == .whisper { try await WhisperSpeech.removeDownload() }
+        else if choice.connectionID == EngineConnection.apple.id, let appleLanguage {
+            try await LocalSpeech.releaseLanguage(appleLanguage)
+        } else if let model = engine(for: choice)?.officialPlugin?.localModel(choice.model) {
+            try await officialModels.remove(model)
+        }
+    }
+
+    private func legacyWhisperStatus(_ request: EngineRequest) async -> ModelStatus {
+        let status = await WhisperSpeech.status(request)
+        if status.isReadyOffline || status == .unknown { return status }
+        return .unavailable(language: request.language, reason: "The old Whisper model is unavailable. Choose an engine in Plugins → Discover.")
+    }
+
+    private func pluginModelStatus(_ connection: EngineConnection, modelID: String, language: String?) async -> ModelStatus {
+        guard let plugin = connection.officialPlugin, plugin.isLocal else { return .configured }
+        guard let model = plugin.localModel(modelID) else {
+            return .unavailable(language: language, reason: "This model is unavailable in this build.")
+        }
+        guard model.supports(language: language) else {
+            return .unavailable(language: language, reason: "This model does not support the workflow language.")
+        }
+        return await officialModels.status(model)
+    }
+
+    func removeConnection(_ connection: EngineConnection) {
+        if connection.officialPlugin == .compatible, !connectorProfiles.isEmpty {
+            settingsMessage = "Remove the connections using OpenAI Compatible before uninstalling it."
+            return
+        }
+        if (connection.kind == .plugin || connection.kind == .connector),
+           busy || changingModelStorage || (connection.officialPlugin?.isLocal == true && downloadingPluginModel) {
+            settingsMessage = "Wait for dictation or model work to finish before removing this plugin."
+            return
+        }
+        update { state in
+            state.connections.removeAll { $0.id == connection.id }
+            for i in state.shortcuts.indices {
+                if state.shortcuts[i].primary.connectionID == connection.id { state.shortcuts[i].primaryPermission = nil }
+                if state.shortcuts[i].backup?.connectionID == connection.id { state.shortcuts[i].backupPermission = nil }
+            }
+        }
+        if !settings.connections.contains(where: { $0.id == connection.id }) {
+            tokens.remove(connection.tokenReference)
+            if connection.catalogVersion != nil, let manifest = connection.manifest {
+                do { try ManagedPluginFiles(root: files.root).remove(connectionID: connection.id, manifest: manifest) }
+                catch { settingsMessage = "Plugin removed from Settings, but its managed file could not be deleted. \(error.localizedDescription)" }
+            }
+        }
+    }
+
+    func choiceName(_ choice: ModelChoice) -> String { engine(for: choice)?.label(choice.model) ?? "Unavailable engine" }
+
+    func engine(for choice: ModelChoice) -> EngineConnection? {
+        engines.first { $0.id == choice.connectionID && $0.models.contains(choice.model) && ($0.kind != .connector || compatiblePlugin != nil) }
+    }
+
+    func remoteApproval(for choice: ModelChoice) -> RemotePermission? {
+        engine(for: choice)?.destination.map { RemotePermission(route: choice, destination: $0) }
+    }
+
+    func needsUploadApproval(_ shortcut: DictationShortcut) -> Bool {
+        !RemotePermission.permits(shortcut.primaryPermission, route: shortcut.primary, destination: engine(for: shortcut.primary)?.destination)
+    }
+
+    func canRetryOriginal(_ take: RecoveryTake) -> Bool {
+        let shortcut = take.shortcut
+        guard let connection = engine(for: shortcut.primary) else { return false }
+        // Revocation, changing engines, or removing a workflow also ends its standing approval.
+        let current = settings.shortcuts.first { $0.id == shortcut.id && $0.primary == shortcut.primary }
+        return RemotePermission.permitsRetry(shortcut.primaryPermission, current: current?.primaryPermission,
+                                             route: shortcut.primary, destination: connection.destination)
+    }
+
+    func choices(excluding excluded: ModelChoice? = nil, retaining saved: ModelChoice? = nil) -> [ModelChoice] {
+        let hasConnector = compatiblePlugin != nil
+        return engines.filter { $0.kind != .connector || hasConnector }
+            .flatMap { engine in engine.models.map { ModelChoice(connectionID: engine.id, model: $0) } }
+            .filter { $0 != excluded && ($0 != .whisper || $0 == saved) }
+    }
+
+    func prepare(_ choice: ModelChoice, language: String?, onStatus: ModelStatus.Update? = nil) async throws {
+        guard let connection = engine(for: choice) else { return }
+        let request = EngineRequest(audioURL: files.newRecording(), model: choice.model, language: language)
+        switch connection.kind {
+        case .apple: try await LocalSpeech.prepare(request, onStatus: onStatus)
+        case .whisper: throw EngineError("New Whisper downloads are no longer offered. Choose a local plugin in Discover.")
+        case .plugin:
+            guard let plugin = connection.officialPlugin, plugin.isLocal else { return }
+            guard let model = plugin.localModel(choice.model), model.supports(language: language) else {
+                throw EngineError("This model is unavailable for the workflow language.")
+            }
+            guard !changingModelStorage, !downloadingPluginModel else { throw EngineError("Wait for the current model operation to finish.") }
+            // A download stages only its own model. Other ready models remain usable.
+            downloadingPluginModel = true
+            defer { downloadingPluginModel = false }
+            try await officialModels.prepare(model, onStatus: onStatus)
+        case .api, .connector: return
+        }
+    }
+
+    func modelStatus(_ choice: ModelChoice, language: String?) async -> ModelStatus {
+        guard let connection = engine(for: choice) else {
+            return .unavailable(language: language, reason: "The engine or model is no longer configured.")
+        }
+        let request = EngineRequest(audioURL: files.newRecording(), model: choice.model, language: language)
+        return switch connection.kind {
+        case .apple: await LocalSpeech.status(request)
+        case .whisper: await legacyWhisperStatus(request)
+        case .plugin: await pluginModelStatus(connection, modelID: choice.model, language: language)
+        case .api, .connector: .configured
+        }
+    }
+
+    func dismissNotice() { if !busy { notice = nil } }
+
+    func copyLast() {
+        guard let lastResult else { show("No dictation yet", "Record something first."); return }
+        TextInsertion.explicitCopy(lastResult)
+        show("Copied", "The last dictation is on your clipboard.")
+    }
+
+    private func updateEscape() {
+        let enabled = settings.escapeCancelsDictation != false && !editingKey && notice?.canCancel == true
+        let heldKey = recording && session?.shortcut.mode == .holdToTalk ? session?.shortcut.key : nil
+        escape.update(enabled: enabled, heldKey: heldKey) { [weak self] in self?.cancelDictation() }
+    }
+
+    func cancelDictation() {
+        guard notice?.canCancel == true else { return }
+        stop()
+    }
+
+    func stop() {
+        preparation?.cancel()
+        preparation = nil
+        if recording {
+            notice = nil
+            mic.cancel()
+            if let session {
+                remove(session.recording)
+            }
+            session = nil
+            recording = false
+            busy = false
+            refreshBindings()
+            event("cancelled")
+        } else if busy {
+            if notice?.canCancel == true { notice = nil }
+            task?.cancel()
+        }
+    }
+
+    func refreshRecovery() {
+        guard !readOnly else { return }
+        expiry?.cancel()
+        do {
+            recovery = try recoveryStore.list()
+            if let deadline = recovery.map(\.expiresAt).min() {
+                expiry = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow) + 0.05))
+                    if !Task.isCancelled { self?.refreshRecovery() }
+                }
+            }
+        } catch { settingsMessage = "Recovery couldn’t be opened." }
+    }
+
+    func discard(_ take: RecoveryTake) {
+        guard !busy else { return }
+        do { try recoveryStore.discard(take); refreshRecovery() }
+        catch { settingsMessage = "Couldn’t discard this recording." }
+    }
+
+    func retry(_ take: RecoveryTake, using alternative: ModelChoice? = nil, permission: RemotePermission? = nil) {
+        guard !busy, !changingModelStorage else { return }
+        refreshRecovery()
+        guard recovery.contains(where: { $0.id == take.id }) else {
+            show("Recording unavailable", "This recording has expired or was removed."); return
+        }
+        let choice = alternative ?? take.shortcut.primary
+        let permission = alternative == nil ? take.shortcut.primaryPermission : permission
+        guard alternative != nil || canRetryOriginal(take), let route = approvedRoute(choice, permission: permission) else {
+            show("Choose an engine", "Select an available engine to retry this recording."); return
+        }
+        let audio = recoveryStore.audio(for: take)
+        let dictionary = settings.dictionary
+        busy = true
+        show("Retrying saved recording…", route.label, phase: .processing, engine: route.display(for: take.shortcut.language))
+        task = Task { [weak self] in
+            guard let self else { return }
+            defer { self.busy = false; self.task = nil; self.refreshRecovery() }
+            do {
+                try Task.checkCancellation()
+                let raw = try await self.transcribe(route, audio: audio, language: take.shortcut.language)
+                try Task.checkCancellation()
+                let corrected = self.format(raw, with: take.shortcut, library: dictionary)
+                let rawEmpty = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if !corrected.isEmpty { self.lastResult = corrected }
+                do {
+                    try self.recoveryStore.discard(take)
+                    if rawEmpty { self.show("No speech heard", "The recovered recording had no speech.") }
+                    else if corrected.isEmpty { self.show("Nothing to paste", "The dictionary removed the text.") }
+                    else { self.show("Recovered", "The transcription is available in Last Result.") }
+                } catch {
+                    self.show("Couldn’t remove saved audio", "Use Discard in Recovery to remove the recording.")
+                }
+            } catch {
+                if Task.isCancelled || error is CancellationError {
+                    self.notice = nil
+                    self.event("cancelled")
+                } else {
+                    self.show("Retry failed", "\(error.localizedDescription) The recording remains in Recovery.")
+                }
+            }
+        }
+    }
+
+    private func refreshBindings() {
+        if recording { return }
+        if editingKey {
+            _ = hotkeys.replace([]) { _, _ in }; return
+        }
+        let enabled = settings.shortcuts.filter(\.enabled)
+        var bindings = enabled.compactMap { $0.key?.binding(for: $0.id) }
+        if let key = settings.pasteLastKey { bindings.append(key.binding(for: Self.pasteKeyID)) }
+        let holdIDs = Set(enabled.filter { $0.mode == .holdToTalk }.map(\.id))
+        lastKeyboardPermission = usesKeyboardMonitoring ? HotkeyRegistry.hasStandaloneMonitoringPermission : nil
+        problems = hotkeys.replace(bindings, holdIDs: holdIDs, onInterruptedHold: { [weak self] id in
+            guard let self, self.recording, self.session?.shortcut.id == id else { return }
+            self.stop()
+        }) { [weak self] id, down in self?.keyEvent(id, down: down) }
+    }
+
+    private func keyEvent(_ id: UUID, down: Bool) {
+        if recording, let current = session {
+            let active = current.shortcut
+            // Only the shortcut that started this recording can finish it. Its mode
+            // is frozen, even if Settings changes while the mic is open.
+            guard id == active.id, down == (active.mode == .pressStartStop) else { return }
+            if active.mode == .pressStartStop, current.started.duration(to: .now) < .milliseconds(300) {
+                stop()
+            } else {
+                finish()
+            }
+            return
+        }
+        guard down, !busy else { return }
+        if id == Self.pasteKeyID { pasteLast(); return }
+        guard !changingModelStorage else { return }
+        guard let shortcut = settings.shortcuts.first(where: { $0.id == id && $0.enabled }) else { return }
+        start(shortcut)
+    }
+
+    private func start(_ shortcut: DictationShortcut) {
+        guard !readOnly else { show("Can’t save audio", "Local storage could not be opened."); return }
+        if needsUploadApproval(shortcut) {
+            show("Finish shortcut setup", "Open Workflows and finish setup for “\(shortcut.name)”. Nothing was recorded.")
+            event("setupRequired")
+            return
+        }
+        guard let primary = approvedRoute(shortcut.primary, permission: shortcut.primaryPermission) else {
+            // Preserve the take and offer the pre-approved fallback when the primary is missing.
+            startUnavailable(shortcut)
+            return
+        }
+        begin(shortcut, primary: primary)
+    }
+
+    private func startUnavailable(_ shortcut: DictationShortcut) {
+        let connection = engine(for: shortcut.primary) ?? EngineConnection(id: shortcut.primary.connectionID,
+            name: "Unavailable engine", kind: .plugin)
+        begin(shortcut, primary: Route(choice: shortcut.primary, connection: connection))
+    }
+
+    private func begin(_ shortcut: DictationShortcut, primary: Route) {
+        guard microphoneAuthorized else {
+            show("Microphone access needed", "Open Settings to allow microphone access, then try again.")
+            return
+        }
+        let target = shortcut.autoPaste ? InsertionTarget.captureRecording(expectsStopKey: shortcut.mode == .pressStartStop) : nil
+        let backup = shortcut.backup.flatMap { $0 == shortcut.primary ? nil : approvedRoute($0, permission: shortcut.backupPermission) }
+        let dictionary = settings.dictionary
+        let next = Session(shortcut: shortcut, primary: primary, backup: backup, target: target,
+            dictionary: dictionary, recording: files.newRecording())
+        do {
+            if fixture == nil { try mic.start(to: next.recording) }
+            session = next
+            busy = true
+            recording = true
+            if primary.connection.isLocalModel {
+                let request = EngineRequest(audioURL: next.recording, model: primary.choice.model, language: shortcut.language)
+                preparation = Task {
+                    // Resolve assets off the hotkey path, without downloading anything.
+                    if primary.connection.kind == .apple { _ = await LocalSpeech.status(request) }
+                    else { _ = await WhisperSpeech.status(request) }
+                }
+            }
+            event("recording", ["route": primary.label, "targetCaptured": target != nil, "ms": milliseconds(since: next.started)])
+            let instruction = shortcut.mode == .holdToTalk ? "Release to finish" : "Press \(shortcut.key?.label ?? "again") to finish"
+            show("Recording", instruction,
+                 phase: .recording, engine: primary.display(for: shortcut.language))
+        } catch { remove(next.recording); show("Couldn’t start recording", error.localizedDescription) }
+    }
+
+    private func finish() {
+        guard let current = session else { return }
+        let released = ContinuousClock.now
+        let target = current.target?.targetAtStop()
+        recording = false
+        show("Transcribing…", current.primary.label, phase: .processing,
+             engine: current.primary.display(for: current.shortcut.language))
+        task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.preparation?.cancel()
+                self.preparation = nil
+                self.mic.cancel()
+                self.remove(current.recording)
+                self.session = nil
+                self.task = nil
+                self.busy = false
+                self.refreshBindings()
+            }
+            do {
+                try Task.checkCancellation()
+                if let fixture = self.fixture {
+                    try FileManager.default.copyItem(at: fixture, to: current.recording)
+                } else {
+                    try await self.mic.captureReleaseTail()
+                    try Task.checkCancellation()
+                    try self.mic.stop()
+                }
+            } catch {
+                if Task.isCancelled || error is CancellationError {
+                    self.notice = nil
+                    self.event("cancelled")
+                } else { self.show("Couldn’t finish recording", error.localizedDescription) }
+                return
+            }
+            do {
+                try Task.checkCancellation()
+                let result = try await self.transcribeSession(current)
+                try Task.checkCancellation()
+                let text = self.format(result.raw, with: current.shortcut, library: current.dictionary)
+                guard !text.isEmpty else {
+                    self.notice = nil
+                    self.event("emptyResult")
+                    return
+                }
+                self.lastResult = text
+                var inserted = false
+                if let target {
+                    self.notice = Notice(label: "Inserting dictation", message: "", phase: .inserting, engine: self.notice?.engine)
+                    inserted = await self.deliver(text, to: target)
+                }
+                // A result without a safe destination stays in memory without a notice.
+                self.notice = nil
+                self.event("result", ["route": result.route, "text": text, "inserted": inserted, "ms": self.milliseconds(since: released)])
+            } catch {
+                if Task.isCancelled || error is CancellationError {
+                    self.notice = nil
+                    self.event("cancelled")
+                    return
+                }
+                do {
+                    _ = try self.recoveryStore.save(current.recording, shortcut: current.shortcut, routeName: current.primary.label)
+                    self.refreshRecovery()
+                    self.show("Recording saved in Recovery", "\(self.notice?.engine ?? current.primary.label): \(error.localizedDescription)")
+                    self.event("saved", ["count": self.recovery.count])
+                } catch { self.show("Recording wasn’t saved", error.localizedDescription); self.event("notSaved") }
+            }
+        }
+    }
+
+    private func transcribeSession(_ session: Session) async throws -> (raw: String, route: String) {
+        let activeShortcut = settings.shortcuts.first { $0.id == session.shortcut.id }
+        // Revoking remote permission also protects a recording that is still in progress.
+        // We never silently substitute a route that was edited after key-down.
+        if session.primary.connection.destination != nil {
+            guard activeShortcut?.primaryPermission == session.shortcut.primaryPermission,
+                  stillApproved(session.primary, permission: session.shortcut.primaryPermission) else {
+                throw EngineError("The primary engine’s audio destination is not approved.")
+            }
+        }
+        do {
+            guard stillApproved(session.primary, permission: session.shortcut.primaryPermission) else {
+                throw EngineError("The primary engine isn’t available.")
+            }
+            let result = try await transcribe(session.primary, audio: session.recording, language: session.shortcut.language)
+            return (result, session.primary.label)
+        } catch is CancellationError { throw CancellationError() }
+        catch {
+            try Task.checkCancellation()
+            guard let backup = session.backup, stillApproved(backup, permission: session.shortcut.backupPermission) else { throw error }
+            if let destination = backup.connection.destination {
+                guard settings.shortcuts.first(where: { $0.id == session.shortcut.id })?.backupPermission == session.shortcut.backupPermission
+                else { throw error }
+                if internetUnavailable && !isLoopbackDestination(destination) { throw error }
+            }
+            let primaryFailure = "\(session.primary.connection.name): \(error.localizedDescription)"
+            show("Trying \(backup.label)", primaryFailure, phase: .fallback, engine: backup.display(for: session.shortcut.language))
+            event("fallback", ["route": backup.label])
+            let result = try await transcribe(backup, audio: session.recording, language: session.shortcut.language)
+            return (result, backup.label + " (backup)")
+        }
+    }
+
+    private func deliver(_ text: String, to target: InsertionTarget) async -> Bool {
+        await TextInsertion.insert(text, target: target, canPostPaste: hotkeys.canPostPaste)
+    }
+
+    private func pasteLast() {
+        guard !busy else { return }
+        guard let lastResult else { show("No dictation yet", "Record something first."); return }
+        guard let target = InsertionTarget.capture(purpose: .explicit) else {
+            if !accessibilityAuthorized {
+                show("Allow pasting", "Open ExactWhisper → General → Permissions to enable Accessibility.")
+            } else {
+                show("Couldn’t paste dictation", "Click where you want the text and try again, or use Copy Last Dictation in General.")
+            }
+            event("repeat", ["inserted": false])
+            return
+        }
+        guard TextInsertion.allows(lastResult, in: target) else {
+            show("Use Copy Last Dictation", "This field might run text with line breaks. Copy Last Dictation is in General.")
+            event("repeat", ["inserted": false])
+            return
+        }
+        busy = true
+        task = Task { [weak self] in
+            guard let self else { return }
+            defer { self.busy = false; self.task = nil }
+            let pasted = await self.deliver(lastResult, to: target)
+            if pasted { self.notice = nil }
+            else { self.show("Couldn’t paste dictation", "Click where you want the text and try again, or use Copy Last Dictation in General.") }
+            self.event("repeat", ["inserted": pasted])
+        }
+    }
+
+    private func approvedRoute(_ choice: ModelChoice, permission: RemotePermission?) -> Route? {
+        guard let connection = engine(for: choice) else { return nil }
+        guard RemotePermission.permits(permission, route: choice, destination: connection.destination) else { return nil }
+        return Route(choice: choice, connection: connection)
+    }
+
+    private func stillApproved(_ route: Route, permission: RemotePermission?) -> Bool {
+        approvedRoute(route.choice, permission: permission)?.connection == route.connection
+    }
+
+    private func isLoopbackDestination(_ destination: String) -> Bool {
+        let host = URL(string: destination)?.host?.lowercased()
+        return host == "localhost" || host == "127.0.0.1" || host == "[::1]" || host == "::1"
+    }
+
+    private func transcribe(_ route: Route, audio: URL, language: String?) async throws -> String {
+        let request = EngineRequest(audioURL: audio, model: route.choice.model, language: language)
+        switch route.connection.kind {
+        case .apple: return try await LocalSpeech.transcribe(request)
+        case .whisper: return try await WhisperSpeech.transcribe(request)
+        case .plugin:
+            guard let manifest = route.connection.manifest else { throw EngineError("The plugin is unavailable.") }
+            if let plugin = route.connection.officialPlugin, plugin.isLocal {
+                guard let model = plugin.localModel(request.model), model.supports(language: language) else {
+                    throw EngineError("This model is unavailable for the workflow language.")
+                }
+                let path = try await officialModels.pathForTake(model)
+                _ = try ManagedPluginFiles(root: files.root).verifiedOfficialExecutable(plugin, installed: route.connection)
+                return try await PluginSpeech.transcribe(request, manifest: manifest, settings: ["modelPath": path.path])
+            }
+            return try await PluginSpeech.transcribe(request, manifest: manifest, settings: route.connection.pluginSettings ?? [:])
+        case .connector:
+            guard let installed = compatiblePlugin, route.connection.models.contains(request.model),
+                  let endpoint = route.connection.endpoint, try CompatibleAPI.validate(endpoint: endpoint).absoluteString == endpoint else {
+                throw EngineError("Install OpenAI Compatible and choose a valid connection and model.")
+            }
+            // Only a catalog-installed, unchanged executable for the reserved official ID can receive a key.
+            let executable = try ManagedPluginFiles(root: files.root).verifiedOfficialExecutable(.compatible, installed: installed)
+            let token = try tokens.load(route.connection.tokenReference)
+            return try await PluginSpeech.transcribeCompatible(request, executable: executable, endpoint: endpoint, apiKey: token)
+        case .api:
+            guard let endpoint = route.connection.endpoint else { throw EngineError("No API endpoint is configured.") }
+            let token = try tokens.load(route.connection.tokenReference)
+            return try await CompatibleAPI.transcribe(request, endpoint: endpoint, apiKey: token)
+        }
+    }
+
+    private func format(_ text: String, with shortcut: DictationShortcut, library: DictionaryLibrary) -> String {
+        let result = library.apply(to: text, language: shortcut.language, format: shortcut.format,
+                      useDictionary: shortcut.useDictionary)
+        return result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : result
+    }
+
+    private func show(_ label: String, _ message: String, phase: Notice.Phase = .message, engine: String? = nil) {
+        notice = .init(label: label, message: message, phase: phase, engine: engine)
+        event("notice", ["title": label, "message": message])
+    }
+
+    private func remove(_ url: URL) { try? FileManager.default.removeItem(at: url) }
+
+    private func milliseconds(since start: ContinuousClock.Instant) -> Double {
+        let time = start.duration(to: .now).components
+        return Double(time.seconds) * 1000 + Double(time.attoseconds) / 1e15
+    }
+
+    func event(_ kind: String, _ fields: [String: Any] = [:]) {
+        #if DEBUG
+        guard let qaDirectory else { return }
+        let payload = fields.merging(["event": kind, "at": Date().timeIntervalSince1970]) { current, _ in current }
+        if let data = try? JSONSerialization.data(withJSONObject: payload) {
+            try? data.write(to: qaDirectory.appendingPathComponent(UUID().uuidString + ".json"), options: .atomic)
+        }
+        #endif
+    }
+}

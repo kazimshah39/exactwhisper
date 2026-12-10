@@ -1,0 +1,10 @@
+.section __TEXT,__licenses
+.no_dead_strip _cohere_local_licenses
+_cohere_local_licenses:
+.incbin "@CMAKE_CURRENT_SOURCE_DIR@/LICENSE"
+.byte 10
+.incbin "@CRISPASR_SOURCE@/LICENSE"
+.byte 10
+.incbin "@CRISPASR_SOURCE@/ggml/LICENSE"
+.byte 10
+.incbin "@CRISPASR_SOURCE@/THIRD_PARTY_NOTICES.txt"

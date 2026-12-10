@@ -1,0 +1,53 @@
+name: ExactWhisper
+options:
+  deploymentTarget:
+    macOS: "26.0"
+targets:
+  ExactWhisper:
+    type: application
+    platform: macOS
+    sources:
+      - ExactWhisper
+      # Optional user-supplied artwork for local builds only.
+      - path: build/LocalBrand/Cohere.xcassets
+        buildPhase: resources
+        optional: true
+      - path: build/LocalBrand/Codex.xcassets
+        buildPhase: resources
+        optional: true
+      - path: PluginRegistry/plugins/parakeet/model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-2-model-files.json
+        buildPhase: resources
+    info:
+      path: build/Generated/ExactWhisper-Info.plist
+      properties:
+        CFBundleDisplayName: $(EXACTWHISPER_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        ExactWhisperPluginRepository: $(EXACTWHISPER_PLUGIN_REPOSITORY)
+        ExactWhisperPluginCatalogURL: $(EXACTWHISPER_PLUGIN_CATALOG_URL)
+        NSMicrophoneUsageDescription: ExactWhisper uses your microphone only during dictation you start with a shortcut.
+        NSSpeechRecognitionUsageDescription: ExactWhisper uses on-device Apple speech recognition to transcribe dictation.
+    entitlements:
+      path: build/Generated/ExactWhisper.entitlements
+      properties:
+        com.apple.security.device.audio-input: true
+    settings:
+      base:
+        ENABLE_HARDENED_RUNTIME: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.kazim.exactwhisper
+        EXACTWHISPER_PLUGIN_REPOSITORY: kazimshah39/exactwhisper
+        EXACTWHISPER_PLUGIN_CATALOG_URL: https://raw.githubusercontent.com/kazimshah39/exactwhisper/main/PluginRegistry/catalog-v1.json
+        EXACTWHISPER_DISPLAY_NAME: ExactWhisper
+        ARCHS: arm64
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "0.1.1"
+        CURRENT_PROJECT_VERSION: "2"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+    scheme:
+      gatherCoverageData: false
