@@ -33,7 +33,7 @@ Use one backup per shortcut, after an actual failure, not a global list or overl
 
 - **Auto-paste** is on by default and configurable per shortcut. When off, leave the result ready to paste from memory without copying it. Also hold the result if the original field changed or could not be verified.
 - Register a separate, user-chosen **Paste Last Dictation** shortcut. It inserts the most recent successful result at the current cursor, even if the first paste already worked. It does not record again, call a provider, or send Return. **Copy** is a separate, explicit action. When there's no result, say so rather than using clipboard data.
-- Prefer direct insertion without touching the clipboard where supported. For apps that require Cmd+V, stage text only during the paste, then restore the previous clipboard if it is still ours. If the user copies something new, never overwrite it. Keep the last transcript in memory only; the recovery list holds failed audio, not transcript history.
+- Prefer direct insertion without touching the clipboard where supported. For apps that require Cmd+V, stage text only during the paste. Mark that temporary entry as transient and app-generated so [compatible clipboard managers](https://nspasteboard.org/) skip it, then restore the previous clipboard if it is still ours. If the user copies something new, never overwrite it. Keep the last transcript in memory only; the recovery list holds failed audio, not transcript history.
 
 [Apple’s pasteboard change count](https://developer.apple.com/documentation/appkit/nspasteboard/changecount) supports checking whether clipboard contents changed.
 
