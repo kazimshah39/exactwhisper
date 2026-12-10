@@ -8,7 +8,7 @@ From the repository root on an Apple Silicon Mac with macOS 26 and Xcode 26 (Swi
 
 ```sh
 plugin=PluginRegistry/plugins/parakeet
-scratch="$PWD/build/parakeet/swiftpm"
+scratch="$PWD/build/ParakeetParity/swiftpm"
 swift package --package-path "$plugin" --scratch-path "$scratch" resolve
 swift build --package-path "$plugin" --scratch-path "$scratch" \
   --disable-automatic-resolution --configuration release --arch arm64 \
@@ -32,11 +32,25 @@ The existing [maintainer release workflow](../../README.md#maintainer-release-no
 
 ## Model files and invocation
 
-[model-files.json](model-files.json) lists all 21 direct Hugging Face files, pinned by revision, integer byte count, and SHA-256 (483,105,645 bytes total). Download and verify these files before use and preserve each relative `path`, including the directory layout inside each `.mlmodelc`. Use the direct file URLs as listed; Hugging Face may redirect a file transfer to its storage CDN. No archive needs to be extracted. The approved set uses `Encoder.mlmodelc` and `JointDecisionv3.mlmodelc`, not `Encoder_v2.mlmodelc` or `JointDecision.mlmodelc`. Do not add unrelated model variants to the directory.
+The six models match the built-in choices in [TypeWhisper Parakeet plugin v1.8.0](https://github.com/TypeWhisper/typewhisper-mac/tree/plugin-parakeet-v1.8.0/TypeWhisperPluginSDK/Plugins/ParakeetPlugin), not the earlier host-app tag. Upstream lists Apple Silicon and at least 8 GB of RAM for each. FluidAudio's other model families, alternate Core ML exports, optional vocabulary boosting, and custom imports are not additional built-in choices.
 
-Use the [v1 executable protocol](../../../Examples/README.md#speech-plugin-protocol-v1) with model ID `parakeet-tdt-0.6b-v3`. The host supplies exactly the local model root as the non-secret `settings.modelPath`; it must be absolute. There is no fallback to the current working directory, a user cache, or a download. `audioPath` is the absolute path of the host-owned PCM WAV. The plugin reads the WAV in memory. It emits one v1 JSON line on stdout, including empty text for digital silence or a short error code for failure. The existing host owns timing, cancellation, and WAV removal.
+| Model ID | Model | Languages | Pinned data | Download bytes |
+| --- | --- | --- | --- | ---: |
+| `parakeet-ultra` | Parakeet Ultra | 25 European | [18 files](parakeet-ultra-model-files.json) | 632,162,964 |
+| `parakeet-tdt-0.6b-v3` | Parakeet TDT v3 | 25 European | [21 files](model-files.json), unchanged | 483,105,645 |
+| `fluid-speech-pro` | Fluid Speech Pro by FluidVoice | 25 European | [21 files](fluid-speech-pro-model-files.json) | 652,304,885 |
+| `fluid-speech-mini` | Fluid Speech Mini by FluidVoice | English | [21 files](fluid-speech-mini-model-files.json) | 252,710,832 |
+| `parakeet-tdt-0.6b-v2` | Parakeet TDT v2 | English | [21 files](parakeet-v2-model-files.json) | 464,413,247 |
+| `nemotron-3.5-asr-streaming-0.6b` | Nemotron 3.5 ASR Streaming | 28 | [18 files](nemotron-streaming-model-files.json) | 663,532,976 |
 
-Omit `language` for automatic recognition. An explicitly supported language such as `en-US` or `fr-FR` is used as a writing-script hint, not a forced language. This model covers 25 European languages; Turkish is not supported. An unsupported explicit language returns `unsupported_language`; use Automatic only for languages the model covers. There is no dictionary or translation step in the executable.
+Each list pins direct Hugging Face URLs to a revision, byte count, and SHA-256. Download into separate model roots and preserve every relative `path`, including each `.mlmodelc` directory. Hugging Face may redirect large transfers to its storage CDN. No login or archive extraction is needed. Nemotron uses the full-vocabulary `multilingual/1120ms` export, installed at the model root; the URL has the variant prefix but the local path does not. The [notices](NOTICE.md) link each conversion and its original model.
+
+Use the [v1 executable protocol](../../../Examples/README.md#speech-plugin-protocol-v1) with the exact model ID. The host supplies its verified model root as the absolute, non-secret `settings.modelPath`. The executable does not search the working directory, user caches, or the network for missing files and does not select a different model. It reads the host-owned PCM WAV in memory and emits one v1 JSON line on stdout, including empty text for digital silence or a short error code on failure. The host owns timing, cancellation, and WAV removal. Nemotron runs its streaming decoder over blocks of the completed WAV; v1 does not expose live audio or partial transcripts.
+
+Omit `language` (or use `auto`) for automatic recognition. v3 and Ultra use supported explicit languages as writing-script hints, not forced languages. Fluid Speech Pro recognizes its language itself; Mini and v2 only recognize English. For Nemotron, an explicit language uses the requested supported locale when available (such as `pt-PT`); otherwise it uses that language's default (such as `pt-BR` for `pt`). Automatic sets no locale. Unsupported explicit language/model pairs return `unsupported_language`. There is no dictionary or translation step in the executable.
+
+- v3, Ultra, and Pro: `bg cs da de el en es et fi fr hr hu it lt lv mt nl pl pt ro ru sk sl sv uk`.
+- Nemotron: `ar bg cs da de en es et fi fr hi hr hu it ja ko nl no pl pt ro ru sk sv tr uk vi zh`.
 
 For direct QA, feed the signed executable a single LF-terminated JSON request, then close stdin:
 

@@ -1,0 +1,110 @@
+[
+  {
+    "path": "decoder.mlmodelc/analytics/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/decoder.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "fdb14a08e42b4806a2d1505501586be71e4f04ca9256c719544fd7ed6937e509"
+  },
+  {
+    "path": "decoder.mlmodelc/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/decoder.mlmodelc/coremldata.bin",
+    "bytes": 433,
+    "sha256": "6d13f9f434a2485bf9bac16e353f0c2ea850ec5a98e44effc33bfe17da8559d5"
+  },
+  {
+    "path": "decoder.mlmodelc/model.mil",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/decoder.mlmodelc/model.mil",
+    "bytes": 11743,
+    "sha256": "f3ed3e9cac9b70e1b00df48b53868dbd3c4dd8cf158af79ded0d05a96e0bf5dc"
+  },
+  {
+    "path": "decoder.mlmodelc/weights/weight.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/decoder.mlmodelc/weights/weight.bin",
+    "bytes": 29870592,
+    "sha256": "dcdeccd4ccf46e2675224f9f030d46c1a89e2bda4abb316e901e1a21f1597f8f"
+  },
+  {
+    "path": "decoder_joint.mlmodelc/analytics/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/decoder_joint.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "8a8e98a54ed1f16c3d5125816a002b991e167d620beb8fcc557f26d9a1c092f8"
+  },
+  {
+    "path": "decoder_joint.mlmodelc/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/decoder_joint.mlmodelc/coremldata.bin",
+    "bytes": 454,
+    "sha256": "0cf3b4fe7bc448f822058c9de3e9fdc72f6277fb72f77836535c829ae3058d0a"
+  },
+  {
+    "path": "decoder_joint.mlmodelc/model.mil",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/decoder_joint.mlmodelc/model.mil",
+    "bytes": 15801,
+    "sha256": "62144df8c1928d571c1df508a576f2d574a6bd6b1f2dba7f3f15cf9605805d6a"
+  },
+  {
+    "path": "decoder_joint.mlmodelc/weights/weight.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/decoder_joint.mlmodelc/weights/weight.bin",
+    "bytes": 48782272,
+    "sha256": "01f21eb747fbc53bd0ed7efebea1bf0aa655ebf2816f21d0bb6554c9b7fcfc0b"
+  },
+  {
+    "path": "encoder.mlmodelc/analytics/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/encoder.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "5488ed81fa1e370dd5411218d9b0e0562d01ca33c45b9ea1935bab6c8e8dc943"
+  },
+  {
+    "path": "encoder.mlmodelc/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/encoder.mlmodelc/coremldata.bin",
+    "bytes": 572,
+    "sha256": "93d7f1b6412b965b379f3359e38f9c4330099b5b41f9d30b85bf7286b098a78d"
+  },
+  {
+    "path": "encoder.mlmodelc/model.mil",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/encoder.mlmodelc/model.mil",
+    "bytes": 998158,
+    "sha256": "a6341253a353e57d546060d5a2add769229be06781200216be866d6cdecb382a"
+  },
+  {
+    "path": "encoder.mlmodelc/weights/weight.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/encoder.mlmodelc/weights/weight.bin",
+    "bytes": 564646848,
+    "sha256": "e3dbd37659c7ef51d2dc691afac42fbdd1f04998fa62816ff0f2eebec5cc3d01"
+  },
+  {
+    "path": "joint.mlmodelc/analytics/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/joint.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "a1a90a7d5f8b86f564a42ab45b42a43eb0bbce6682176916bd94591b28cca447"
+  },
+  {
+    "path": "joint.mlmodelc/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/joint.mlmodelc/coremldata.bin",
+    "bytes": 341,
+    "sha256": "15415f76583ac18c78be1a4192aad2023432acd9095baf4862b86e5122cf0958"
+  },
+  {
+    "path": "joint.mlmodelc/model.mil",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/joint.mlmodelc/model.mil",
+    "bytes": 5072,
+    "sha256": "521da827005ddcf3fbd439d12f85c34b1273642635b39a87bfbc931131cd3bf6"
+  },
+  {
+    "path": "joint.mlmodelc/weights/weight.bin",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/joint.mlmodelc/weights/weight.bin",
+    "bytes": 18911744,
+    "sha256": "c0ef0a3a6598f962d2aad598dc6850e4428874033419817121e11f1fff4a9cfe"
+  },
+  {
+    "path": "metadata.json",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/metadata.json",
+    "bytes": 3005,
+    "sha256": "c76ea7b1d9f0d32f872424bf6ba0cde46a9d05347e1b8595c09cef74180c5f8c"
+  },
+  {
+    "path": "tokenizer.json",
+    "url": "https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/resolve/1a41b75758b0337ff67db7d5408280aaaf23074e/multilingual/1120ms/tokenizer.json",
+    "bytes": 284969,
+    "sha256": "fb70c8fcb6472cda2bdb799b156a8941e72762344a7c636d3b1275f1d53c4a6b"
+  }
+]

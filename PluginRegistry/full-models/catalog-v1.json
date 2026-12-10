@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    {
+      "id": "156b8506-fd90-481b-ad38-49d1eb6b2890",
+      "name": "OpenAI Compatible",
+      "author": "ExactWhisper",
+      "summary": "Sends a completed recording to your configured OpenAI-compatible transcription endpoint.",
+      "models": [
+        "gpt-transcribe",
+        "whisper-1"
+      ],
+      "destination": null,
+      "requirements": "Configure a full transcription URL and a model the service supports. Use HTTPS or an HTTP loopback address. An API key may be required by the service.",
+      "minimumMacOS": "26.0.0",
+      "architecture": "arm64",
+      "version": "1.0.2",
+      "bytes": 224320,
+      "sha256": "c9e12c03f69f6e2e1e0c6813d4f1fb19bcf435e07d3ca81ed11e41a3140ea12e"
+    },
+    {
+      "id": "61d6bab4-98bc-406a-b0fe-698df6d58419",
+      "name": "Cohere Transcribe (Local)",
+      "author": "ExactWhisper",
+      "summary": "Transcribes dictation on this Mac with Cohere Transcribe 2 and Metal. Audio is not uploaded.",
+      "models": [
+        "cohere-transcribe-2-nano-q8_0",
+        "cohere-transcribe-2-q5_k",
+        "cohere-transcribe-2-q8_0",
+        "cohere-transcribe-03-2026-q4_k",
+        "cohere-transcribe-03-2026-q5_0",
+        "cohere-transcribe-03-2026-q6_k",
+        "cohere-transcribe-03-2026-q8_0"
+      ],
+      "destination": null,
+      "requirements": "Download Transcribe 2 Nano, either Transcribe 2 variant, or one of four Transcribe 03-2026 variants. The 03-2026 models need a language selected in the workflow. Each download is verified; no account or internet connection is needed for transcription.",
+      "minimumMacOS": "26.0.0",
+      "architecture": "arm64",
+      "version": "1.2.0",
+      "bytes": 7573808,
+      "sha256": "d6e08e4eedd741db5714f465d6ea66a85d79029a53773e66aac6bf3e3b28faf1"
+    },
+    {
+      "id": "aa5b5f2d-069d-4517-b4e9-51379af85bf7",
+      "name": "Parakeet",
+      "author": "ExactWhisper",
+      "summary": "First-party offline dictation using NVIDIA Parakeet with automatic language detection for 25 European languages.",
+      "models": [
+        "parakeet-ultra",
+        "parakeet-tdt-0.6b-v3",
+        "fluid-speech-pro",
+        "fluid-speech-mini",
+        "parakeet-tdt-0.6b-v2",
+        "nemotron-3.5-asr-streaming-0.6b"
+      ],
+      "destination": null,
+      "requirements": "Download each model separately. TDT v2 and Fluid Speech Mini are English-only; Ultra, TDT v3, Fluid Speech Pro, and Nemotron are multilingual. All models transcribe on this Mac after recording stops. No account needed.",
+      "minimumMacOS": "26.0.0",
+      "architecture": "arm64",
+      "version": "1.1.0",
+      "bytes": 9808080,
+      "sha256": "e360aea0be7bf209e717c3b636667088adb8004697d50684e49a58c663a951f7"
+    }
+  ]
+}

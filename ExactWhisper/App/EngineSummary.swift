@@ -134,7 +134,7 @@ struct AddedEngineRow: View {
     let connection: EngineConnection
     let controller: DictationController
     let readiness: ModelReadiness
-    private var selection: ModelReadiness.Selection { .init(choice: choice, language: nil) }
+    private var selection: ModelReadiness.Selection { .init(choice: choice, language: nil, checksLanguage: false) }
 
     var body: some View {
         LabeledContent {
