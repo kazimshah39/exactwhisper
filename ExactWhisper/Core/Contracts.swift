@@ -73,6 +73,8 @@ struct EngineConnection: Identifiable, Codable, Equatable, Sendable {
         return OfficialPlugin(rawValue: id)
     }
 
+    var displayName: String { officialPlugin?.displayName ?? name }
+
     static let apple = Self(id: UUID(uuidString: "718EA428-8F3C-4A06-A00A-000000000001")!, name: "Apple Speech", kind: .apple)
     static let whisper = Self(id: UUID(uuidString: "718EA428-8F3C-4A06-A00A-000000000002")!, name: "Whisper", kind: .whisper)
 
@@ -105,7 +107,7 @@ struct EngineConnection: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
-    func label(_ model: String) -> String { "\(name) · \(modelName(model))" }
+    func label(_ model: String) -> String { "\(displayName) · \(modelName(model))" }
     var isLocalModel: Bool { kind == .apple || kind == .whisper }
 }
 

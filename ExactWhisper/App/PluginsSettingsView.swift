@@ -13,6 +13,7 @@ final class PluginStoreState {
 
     struct Installation {
         let id: UUID
+        let isUpdate: Bool
         var status: PluginInstallStatus
     }
 
@@ -228,7 +229,7 @@ struct PluginsSettingsView: View {
         let search = store.query.trimmingCharacters(in: .whitespacesAndNewlines)
         return entries.filter { entry in
             let modelNames = entry.models.compactMap { entry.officialPlugin?.localModel($0)?.displayName }
-            return store.location.includes(entry) && (search.isEmpty || ([entry.name, entry.author] + entry.models + modelNames)
+            return store.location.includes(entry) && (search.isEmpty || ([entry.displayName, entry.author] + entry.models + modelNames)
                 .contains { $0.localizedStandardContains(search) })
         }
     }
@@ -240,7 +241,7 @@ struct PluginsSettingsView: View {
     private func listing(for connection: EngineConnection) -> PluginCatalogEntry? {
         guard case .ready(let entries) = discover else { return nil }
         return entries.first {
-            $0.id.uuidString.lowercased() == connection.manifest?.id && $0.version == connection.catalogVersion
+            $0.id.uuidString.lowercased() == connection.manifest?.id && ($0.version == connection.catalogVersion || $0.canUpdate(connection))
         }
     }
 
@@ -265,10 +266,13 @@ struct PluginsSettingsView: View {
     private func catalogCard(_ entry: PluginCatalogEntry) -> some View {
         let installed = installedPlugin(for: entry)
         let selections = localSelections(installed)
+        let hasUpdate = installed.map(entry.canUpdate) ?? false
+        let footer = store.installation?.id == entry.id ? (hasUpdate ? "Updating plugin…" : "Installing plugin…")
+            : hasUpdate ? "Update available" : installed == nil ? "View plugin" : "Installed"
         return PluginStoreCard(
-            name: entry.name, byline: "By \(entry.author)", summary: entry.summary, artwork: artwork(for: entry),
+            name: entry.displayName, byline: "By \(entry.author)", summary: entry.summary, artwork: artwork(for: entry),
             badges: [entry.isOfficial ? "Official" : "Community", locationLabel(entry)],
-            footer: store.installation?.id == entry.id ? "Installing plugin…" : installed == nil ? "View plugin" : "Installed",
+            footer: footer,
             status: localStatus(selections), modelCount: localModelCount(selections)
         ) { openDetail(.listing(entry)) }
             .focused($focus, equals: .card(entry.id))
@@ -316,8 +320,9 @@ struct PluginsSettingsView: View {
     private func installedCard(_ connection: EngineConnection) -> some View {
         let selections = localSelections(connection)
         return PluginStoreCard(
-            name: connection.name, byline: sourceLabel(connection), summary: listing(for: connection)?.summary,
-            artwork: artwork(for: connection), badges: badges(for: connection), footer: "Manage plugin",
+            name: connection.displayName, byline: sourceLabel(connection), summary: listing(for: connection)?.summary,
+            artwork: artwork(for: connection), badges: badges(for: connection),
+            footer: listing(for: connection)?.canUpdate(connection) == true ? "Update available" : "Manage plugin",
             status: localStatus(selections), modelCount: localModelCount(selections)
         ) { openDetail(.installed(connection.id)) }
             .focused($focus, equals: .card(connection.id))
@@ -374,7 +379,7 @@ struct PluginsSettingsView: View {
         switch detail {
         case .listing(let listing):
             installed = installedPlugin(for: listing)
-            entry = installed == nil || installed?.catalogVersion == listing.version ? listing : nil
+            entry = installed == nil || installed?.catalogVersion == listing.version || installed.map(listing.canUpdate) == true ? listing : nil
         case .installed(let id):
             installed = controller.settings.connections.first { $0.id == id && $0.kind == .plugin }
             entry = installed.flatMap(listing(for:))
@@ -389,7 +394,7 @@ struct PluginsSettingsView: View {
                 Spacer()
             }.padding(.horizontal, 20).padding(.vertical, 12)
             Divider()
-            if let name = installed?.name ?? entry?.name {
+            if let name = installed?.displayName ?? entry?.displayName {
                 let art = installed.map(artwork(for:)) ?? entry.map(artwork(for:)) ?? .init(official: nil, network: false)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -397,6 +402,7 @@ struct PluginsSettingsView: View {
                                            summary: entry?.summary, artwork: art,
                                            badges: installed.map(badges(for:)) ?? entry.map { [$0.isOfficial ? "Official" : "Community", locationLabel($0)] } ?? [])
                         if let installed {
+                            if let entry, entry.canUpdate(installed) { card { packageUpdate(entry, tint: art.tint) } }
                             if installed.officialPlugin?.isLocal == true {
                                 card { OfficialModelSetup(controller: controller, connection: installed, readiness: readiness, tint: art.tint) }
                             } else if installed.officialPlugin == .compatible {
@@ -409,7 +415,7 @@ struct PluginsSettingsView: View {
                                                 .font(.callout)
                                         }
                                         Button("Plugin Settings…", systemImage: "slider.horizontal.3") { sheet = .settings(installed) }
-                                            .accessibilityLabel("Settings for \(installed.name)")
+                                            .accessibilityLabel("Settings for \(installed.displayName)")
                                     }
                                 }
                             }
@@ -456,6 +462,26 @@ struct PluginsSettingsView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(store.installation != nil)
                 .accessibilityIdentifier("catalog.install.\(entry.id.uuidString)")
+            }
+        }
+    }
+
+    private func packageUpdate(_ entry: PluginCatalogEntry, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("Plugin update available").font(.headline).accessibilityAddTraits(.isHeader)
+            if let installation = store.installation, installation.id == entry.id, installation.isUpdate {
+                PluginPackageProgress(status: installation.status, tint: tint)
+            } else {
+                Text("Version \(entry.version) keeps your workflows and downloads. No models are downloaded automatically.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if let message = store.errors[entry.id] {
+                    Label(message, systemImage: "exclamationmark.circle").font(.callout)
+                        .accessibilityIdentifier("plugin.package.error")
+                }
+                Button("Update Plugin", systemImage: "arrow.down.circle") { startInstallation(entry, updating: true) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.installation != nil || controller.busy || controller.changingModelStorage || controller.downloadingPluginModel)
+                    .accessibilityIdentifier("catalog.update.\(entry.id.uuidString)")
             }
         }
     }
@@ -515,7 +541,7 @@ struct PluginsSettingsView: View {
 
     private func removeButton(_ connection: EngineConnection) -> some View {
         Button("Remove…", role: .destructive) { sheet = .removal(connection) }
-            .accessibilityLabel("Remove \(connection.name)")
+            .accessibilityLabel("Remove \(connection.displayName)")
             .accessibilityIdentifier("plugins.remove.\(connection.id.uuidString)")
             .fixedSize()
     }
@@ -537,15 +563,18 @@ struct PluginsSettingsView: View {
             .accessibilityHidden(true)
     }
 
-    private func startInstallation(_ entry: PluginCatalogEntry) {
+    private func startInstallation(_ entry: PluginCatalogEntry, updating: Bool = false) {
         guard let catalog, store.installation == nil else { return }
         store.errors[entry.id] = nil
-        store.installation = .init(id: entry.id, status: .connecting)
+        store.installation = .init(id: entry.id, isUpdate: updating, status: .connecting)
         Task { [store, controller] in
             defer { store.installation = nil }
+            let status: PluginInstallStatus.Update = { store.installation?.status = $0 }
             do {
-                try await controller.installCatalogPlugin(entry, from: catalog) { status in
-                    store.installation?.status = status
+                if updating {
+                    try await controller.updateCatalogPlugin(entry, from: catalog, onStatus: status)
+                } else {
+                    try await controller.installCatalogPlugin(entry, from: catalog, onStatus: status)
                 }
             } catch let error as EngineError {
                 store.errors[entry.id] = error.localizedDescription
@@ -586,7 +615,7 @@ struct PluginsSettingsView: View {
         }
         let profiles = connection.officialPlugin == .compatible ? controller.connectorProfiles : []
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Remove \(connection.name)?").font(.title2.weight(.semibold))
+            Text("Remove \(connection.displayName)?").font(.title2.weight(.semibold))
             if connection.catalogVersion != nil {
                 Text("This removes the plugin and its executable from ExactWhisper.")
                 if connection.officialPlugin?.isLocal == true {
@@ -628,7 +657,7 @@ struct PluginsSettingsView: View {
                         store.detail = nil
                     }
                 }.accessibilityIdentifier(connection.kind == .plugin ? "plugins.confirmRemove" : "plugins.confirmRemoveConnection")
-                    .disabled(!profiles.isEmpty || (connection.kind == .plugin && (controller.busy || controller.changingModelStorage ||
+                    .disabled(!profiles.isEmpty || (connection.kind == .plugin && (controller.busy || controller.updatingCatalogPlugin || controller.changingModelStorage ||
                         (connection.officialPlugin?.isLocal == true && controller.downloadingPluginModel))))
             }
         }.padding(22).frame(width: 525)
@@ -691,7 +720,7 @@ private struct PluginSettingsEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("\(connection.name) Settings").font(.title2.weight(.semibold))
+            Text("\(connection.displayName) Settings").font(.title2.weight(.semibold))
             Text("Use the setting names and values documented by the plugin. Enter a JSON object with text values. Do not enter secrets here.")
                 .font(.callout).foregroundStyle(.secondary)
             TextEditor(text: $document).font(.system(.body, design: .monospaced)).frame(height: 160)

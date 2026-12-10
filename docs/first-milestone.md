@@ -50,6 +50,8 @@ Each shortcut uses its workflow’s primary engine. Workflows shows the assignme
 
 ### Download and storage controls
 
+Plugin titles identify the engine family (for example, **Parakeet** or **Cohere Transcribe (Local)**). Model names appear in model lists and next to the plugin name in workflow choices.
+
 Apple Speech is the only built-in engine for new workflows. macOS manages its language files; cancelling asks macOS to stop and releasing a locale does not guarantee deletion. Catalog-installed Parakeet and Cohere Transcribe (Local) use explicit, signed-app-defined model data downloads. Models are installed, verified, and removed separately. Cohere Transcribe (Local) offers Transcribe 2 Nano as the recommended smaller download and full-size Transcribe 2 as an option. Parakeet offers TDT v3. Plugins → Installed manages model files; each workflow keeps its exact model choice, and downloading another model does not switch it. Cancel discards the unfinished transfer. Remove Download names workflows that use that model, leaves their choices intact, and does not remove other models. Existing Whisper workflows can keep using a valid cached model, and users can explicitly clear its storage. No new Whisper download is offered.
 
 ## Engine boundary
@@ -58,7 +60,7 @@ The host manages recordings and insertion. A manually installed manifest identif
 
 ### Plugin discovery and submissions
 
-Plugins opens on a searchable Discover catalog with On-device and Network filters, Official and Community labels, and a separate Installed tab for setup, removal and manual manifest import. Existing API connections keep working. When OpenAI Compatible is installed, users can explicitly move a connection without changing its model, Keychain reference, saved audio approvals or workflow choices. The plugin supports multiple named connections with one or more manually entered transcription models each. Only the unchanged, verified first-party connector receives the selected connection’s endpoint and key over private stdin, after workflow approval. Manual and community v1 plugins don’t receive host credentials. The separate process is not a sandbox.
+Plugins opens on a searchable Discover catalog with On-device and Network filters, Official and Community labels, and a separate Installed tab for setup, removal and manual manifest import. Official catalog plugins can be updated only when asked. Verify the new executable before switching, keep the installed connection and existing model IDs, and never change the audio destination or download models as part of an update. Existing API connections keep working. When OpenAI Compatible is installed, users can explicitly move a connection without changing its model, Keychain reference, saved audio approvals or workflow choices. The plugin supports multiple named connections with one or more manually entered transcription models each. Only the unchanged, verified first-party connector receives the selected connection’s endpoint and key over private stdin, after workflow approval. Manual and community v1 plugins don’t receive host credentials. The separate process is not a sandbox.
 
 The [public plugin catalog](../PluginRegistry/README.md#public-catalog) uses source-only submissions in the main repo, maintainer-built Apple-notarized releases, and explicit installs from Discover. ExactWhisper plugins remain speech-to-text only and use its executable contract. Manual imports remain separate.
 

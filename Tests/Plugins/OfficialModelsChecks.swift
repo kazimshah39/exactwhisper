@@ -44,6 +44,18 @@ extension SpeechRoutesChecks {
         precondition(catalog.count == publishedCount)
         let entry = catalog[index]
         precondition(entry.models == models.map(\.rawValue))
+        let officialNames: [OfficialPlugin: String] = [
+            .cohere: "Cohere Transcribe (Local)", .parakeet: "Parakeet", .compatible: "OpenAI Compatible"
+        ]
+        for listing in catalog {
+            if let plugin = listing.officialPlugin {
+                precondition(listing.name == officialNames[plugin] && listing.displayName == officialNames[plugin])
+            }
+        }
+        entries[index]["name"] = "Sample catalog title"
+        feed["plugins"] = entries
+        let renamed = try PluginCatalog.decode(JSONSerialization.data(withJSONObject: feed))[index]
+        precondition(renamed.name == "Sample catalog title" && renamed.displayName == "Cohere Transcribe (Local)")
         for invalid in [[nano.rawValue, OfficialLocalModel.parakeetV3.rawValue], [nano.rawValue, nano.rawValue], ["unreviewed"]] {
             entries[index]["models"] = invalid
             feed["plugins"] = entries
@@ -69,8 +81,34 @@ extension SpeechRoutesChecks {
         try Data(program.utf8).write(to: binary)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
         let manifest = try entry.manifest(executable: binary)
-        let connection = EngineConnection(id: UUID(), name: entry.name, kind: .plugin, manifest: manifest,
+        let connection = EngineConnection(id: UUID(), name: "Sample saved title", kind: .plugin, manifest: manifest,
                                           catalogVersion: entry.version, catalogSHA256: entry.sha256)
+        precondition(connection.name == "Sample saved title" && connection.displayName == "Cohere Transcribe (Local)")
+        precondition(connection.label(nano.rawValue) == "Cohere Transcribe (Local) · Transcribe 2 Nano")
+        precondition(connection.label(full.rawValue) == "Cohere Transcribe (Local) · Transcribe 2")
+        let manual = EngineConnection(id: UUID(), name: "Manual speech", kind: .plugin, manifest: manifest)
+        precondition(manual.displayName == "Manual speech" && manual.officialPlugin == nil)
+        precondition(!entry.canUpdate(manual) && !entry.canUpdate(connection))
+        func older(models modelIDs: [String], version: String = "1.0.9", destination: String? = nil) throws -> EngineConnection {
+            var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest)) as! [String: Any]
+            fields["models"] = modelIDs
+            fields["destination"] = destination as Any? ?? NSNull()
+            var installed = connection
+            installed.manifest = try JSONDecoder().decode(PluginManifest.self, from: JSONSerialization.data(withJSONObject: fields))
+            installed.catalogVersion = version
+            installed.catalogSHA256 = String(repeating: "0", count: 64)
+            return installed
+        }
+        let nanoOnly = try older(models: [nano.rawValue])
+        precondition(entry.canUpdate(nanoOnly))
+        let future = try older(models: [nano.rawValue], version: "99.0.0")
+        let unknown = try older(models: ["unlisted"])
+        let differentDestination = try older(models: [nano.rawValue], destination: "https://example.org/transcribe")
+        precondition(!entry.canUpdate(future) && !entry.canUpdate(unknown) && !entry.canUpdate(differentDestination))
+        let parakeet = catalog.first { $0.officialPlugin == .parakeet }!
+        let parakeetConnection = EngineConnection(id: UUID(), name: parakeet.name, kind: .plugin,
+            manifest: try parakeet.manifest(executable: binary), catalogVersion: parakeet.version, catalogSHA256: parakeet.sha256)
+        precondition(parakeetConnection.label(OfficialLocalModel.parakeetV3.rawValue) == "Parakeet · TDT v3")
         let nanoChoice = ModelChoice(connectionID: connection.id, model: nano.rawValue)
         let fullChoice = ModelChoice(connectionID: connection.id, model: full.rawValue)
         let workflows = [DictationShortcut(name: "Nano QA", primary: nanoChoice, backup: fullChoice),

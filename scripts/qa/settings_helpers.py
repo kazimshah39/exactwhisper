@@ -8,6 +8,15 @@ import session_checks as qa
 
 POLICY = '(version 1) (allow default) (deny network*)'
 SETTINGS = qa.FILES / 'Settings.json'
+OFFICIAL_PLUGIN_TITLES = {
+    '61d6bab4-98bc-406a-b0fe-698df6d58419': 'Cohere Transcribe (Local)',
+    'aa5b5f2d-069d-4517-b4e9-51379af85bf7': 'Parakeet',
+    '156b8506-fd90-481b-ad38-49d1eb6b2890': 'OpenAI Compatible',
+}
+
+
+def plugin_title(entry):
+    return OFFICIAL_PLUGIN_TITLES.get(entry['id'], entry['name'])
 
 
 def seed(*arguments, configure):

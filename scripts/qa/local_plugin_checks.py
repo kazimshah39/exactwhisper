@@ -16,6 +16,7 @@ from pathlib import Path
 
 import engine_settings_checks as engine
 import session_checks as qa
+from settings_helpers import plugin_title
 
 OUT = qa.QA / 'official-catalog'
 WHISPER = {'connectionID': '718EA428-8F3C-4A06-A00A-000000000002', 'model': 'small'}
@@ -128,7 +129,7 @@ def main():
                 identifier = entry['id']
                 model, *alternatives = entry['models']
                 model_name = DEFINITIONS[model][1]
-                name = entry['name']
+                name = plugin_title(entry)
                 if index:
                     qa.tool('click', qa.ID, 'plugins.tab.discover')
                 detail = f'catalog.detail.{identifier.upper()}'
