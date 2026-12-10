@@ -76,10 +76,18 @@ enum CodexDictation {
         }
     }
 
-    static func request(audio: Data, credentials: Credentials) -> URLRequest {
+    static func request(audio: Data, credentials: Credentials, language: String?) throws -> URLRequest {
+        let hint: String?
+        do { hint = try SpeechRouteSupport.languageTag(language)?.split(separator: "-").first?.lowercased() }
+        catch { throw Failure.invalid_request }
+        if let hint, hint.utf8.count != 2 { throw Failure.invalid_request }
+
         let boundary = UUID().uuidString
         var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8)
         body.append(audio)
+        if let hint {
+            body.append(contentsOf: "\r\n--\(boundary)\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n\(hint)".utf8)
+        }
         body.append(contentsOf: "\r\n--\(boundary)--\r\n".utf8)
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -119,8 +127,9 @@ enum CodexDictation {
         return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
     }
 
-    static func transcribe(audio: Data, credentials: Credentials, session: URLSession) async throws -> String {
-        let (bytes, response) = try await session.bytes(for: request(audio: audio, credentials: credentials))
+    static func transcribe(audio: Data, credentials: Credentials, language: String?, session: URLSession) async throws -> String {
+        let request = try request(audio: audio, credentials: credentials, language: language)
+        let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse, http.url == endpoint else { throw Failure.invalid_response }
         try check(status: http.statusCode)
         var data = Data()

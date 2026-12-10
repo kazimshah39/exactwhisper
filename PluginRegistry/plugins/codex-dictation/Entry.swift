@@ -13,10 +13,10 @@ struct Entry {
             }
             return
         }
-        await PluginRequest.run { audio, credentials in
+        await PluginRequest.run { audio, credentials, language in
             let session = CodexDictation.makeSession()
             defer { session.invalidateAndCancel() }
-            return try await CodexDictation.transcribe(audio: audio, credentials: credentials, session: session)
+            return try await CodexDictation.transcribe(audio: audio, credentials: credentials, language: language, session: session)
         }
     }
 }

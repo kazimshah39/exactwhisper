@@ -5,6 +5,7 @@ enum PluginRequest {
         let version: Int
         let audioPath: String
         let model: String
+        let language: String?
         let settings: [String: String]
     }
 
@@ -14,7 +15,7 @@ enum PluginRequest {
         var error: String? = nil
     }
 
-    static func run(transcribe: @Sendable (Data, CodexDictation.Credentials) async throws -> String) async {
+    static func run(transcribe: @Sendable (Data, CodexDictation.Credentials, String?) async throws -> String) async {
         let output: Output
         do {
             let input = try readRequest()
@@ -23,7 +24,7 @@ enum PluginRequest {
             }
             let credentials = try CodexDictation.Credentials.read(directory: input.settings["codexHome"])
             let audio = try CodexDictation.audio(at: input.audioPath)
-            output = Output(text: try await transcribe(audio, credentials))
+            output = Output(text: try await transcribe(audio, credentials, input.language))
         } catch let error as CodexDictation.Failure {
             output = Output(error: error.rawValue)
         } catch {
