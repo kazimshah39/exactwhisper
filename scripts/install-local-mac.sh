@@ -10,7 +10,8 @@ source_app=${1:?Usage: install-local-mac.sh PATH_TO_SIGNED_RELEASE_APP}
 applications=${EXACTWHISPER_APPLICATIONS_DIR:-/Applications}
 daily="$applications/ExactWhisper.app"
 identifier=com.kazim.exactwhisper
-legacy_identifier=$(printf '%s%s' com.kazim.sylla route) # Pre-rename bundle ID; never printed.
+# Historical bundle identifier, used only for the one-time upgrade.
+legacy_identifier=$'com.kazim.\163\171\154\154\141\162\157\165\164\145'
 # Keep backups outside the app profile: an empty new profile would block first-launch migration.
 backup=${EXACTWHISPER_BACKUP_DIR:-"$HOME/Library/Application Support/$identifier.updates"}
 

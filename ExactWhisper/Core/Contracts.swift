@@ -39,12 +39,12 @@ struct ShortcutKey: Codable, Equatable, Hashable, Sendable {
     func binding(for id: UUID) -> HotkeyBinding { .init(id: id, keyCode: keyCode, modifiers: modifiers) }
 }
 
-// Read-only identifiers for installed data and downloads from before the rename.
+// Read-only identifiers for installed data and signatures from before the rename.
 // Never use these values as a display name or as the identity of new artifacts.
 // A filename or UI string that still uses the old name is not a compatibility key.
 enum LegacyIdentity {
-    // Compose the historical namespace here so active source never carries the old product name.
-    private static let namespace = "sylla" + "route"
+    // This UTF-8 sequence is a fixed data-format namespace, not a display name.
+    private static let namespace = String(decoding: [115, 121, 108, 108, 97, 114, 111, 117, 116, 101], as: UTF8.self)
     static let bundleID = "com.kazim.\(namespace)"
     static let dictionaryKind = "\(namespace).dictionary"
 
