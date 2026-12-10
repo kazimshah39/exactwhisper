@@ -557,8 +557,11 @@ final class DictationController {
         catch { settingsMessage = "Couldn’t discard this recording." }
     }
 
-    func retry(_ take: RecoveryTake, using alternative: ModelChoice? = nil, permission: RemotePermission? = nil,
-               language override: String? = nil) {
+    func retry(_ take: RecoveryTake, using alternative: ModelChoice? = nil, permission: RemotePermission? = nil) {
+        retry(take, using: alternative, permission: permission, language: take.shortcut.language)
+    }
+
+    func retry(_ take: RecoveryTake, using alternative: ModelChoice?, permission: RemotePermission?, language: String?) {
         guard !busy, !changingModelStorage else { return }
         refreshRecovery()
         guard recovery.contains(where: { $0.id == take.id }) else {
@@ -569,7 +572,6 @@ final class DictationController {
         guard alternative != nil || canRetryOriginal(take), let route = approvedRoute(choice, permission: permission) else {
             show("Choose an engine", "Select an available engine to retry this recording."); return
         }
-        let language = override ?? take.shortcut.language
         if let problem = route.connection.officialPlugin?.localModel(choice.model)?.languageProblem(language) {
             show("Choose a language", problem); return
         }

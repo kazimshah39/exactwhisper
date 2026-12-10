@@ -477,9 +477,10 @@ private struct RecoveryEnginePicker: View {
     @State var choice: ModelChoice
     @State private var status: ModelStatus = .checking
     @State private var languageOverride: String?
+    @State private var overridesLanguage = false
 
     private var model: OfficialLocalModel? { controller.engine(for: choice)?.officialPlugin?.localModel(choice.model) }
-    private var language: String? { languageOverride ?? take.shortcut.language }
+    private var language: String? { overridesLanguage ? languageOverride : take.shortcut.language }
     private var selection: ModelReadiness.Selection { .init(choice: choice, language: language) }
 
     var body: some View {
@@ -489,9 +490,12 @@ private struct RecoveryEnginePicker: View {
                 ForEach(controller.choices(retaining: take.shortcut.primary), id: \.self) { item in
                     Text(controller.choiceName(item)).tag(item)
                 }
-            }.accessibilityIdentifier("recovery.engine").onChange(of: choice) { _, _ in languageOverride = nil }
+            }.accessibilityIdentifier("recovery.engine").onChange(of: choice) { _, _ in overridesLanguage = false }
             if let model, model.languageProblem(take.shortcut.language) != nil {
-                LanguagePicker(language: Binding(get: { language }, set: { languageOverride = $0 }), model: model)
+                LanguagePicker(language: Binding(get: { language }, set: {
+                    languageOverride = $0
+                    overridesLanguage = true
+                }), model: model)
                     .accessibilityIdentifier("recovery.language")
             }
             let connection = controller.engine(for: choice)
@@ -505,7 +509,7 @@ private struct RecoveryEnginePicker: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(approval == nil ? "Transcribe" : "Send & Retry") {
-                    controller.retry(take, using: choice, permission: approval, language: languageOverride)
+                    controller.retry(take, using: choice, permission: approval, language: language)
                     dismiss()
                 }.buttonStyle(.borderedProminent)
                     .disabled(connection == nil || (localModel && !status.isReadyOffline))
