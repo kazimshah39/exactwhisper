@@ -33,7 +33,7 @@ macOS treats ExactWhisper as a new app. Grant Microphone access when asked, and 
 
 ## Community plugins
 
-See the [contributor and release guide](PluginRegistry/README.md) for source submissions, local manual testing, and maintainer-signed releases. Discover uses the configured [ExactWhisper catalog](https://raw.githubusercontent.com/kazimshah39/exactwhisper/main/PluginRegistry/full-models/catalog-v1.json) and [GitHub Releases](https://github.com/kazimshah39/exactwhisper/releases) for the three official plugins. Manual manifest import is also available. [Codex Dictation](PluginRegistry/plugins/codex-dictation/) is a separate experimental, manual-install plugin that uses a file-backed ChatGPT sign-in; it is not in the catalog. The host app itself is not published as a download.
+See the [contributor and release guide](PluginRegistry/README.md) for source submissions, local manual testing, and maintainer-signed releases. Discover uses the configured [ExactWhisper catalog](https://raw.githubusercontent.com/kazimshah39/exactwhisper/main/PluginRegistry/full-models/catalog-v1.json) and [GitHub Releases](https://github.com/kazimshah39/exactwhisper/releases) for the three official plugins and [Codex Dictation](PluginRegistry/plugins/codex-dictation/), an experimental plugin that uses a file-backed Codex sign-in. Manual manifest import is also available. The host app itself is not published as a download.
 
 ## First working milestone
 

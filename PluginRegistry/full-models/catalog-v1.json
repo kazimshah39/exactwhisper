@@ -41,6 +41,22 @@
       "sha256": "84ac54d45448b99bd4dfa11065ac1394aa6844823d12a2c1eb4b5b8a0a4425e7"
     },
     {
+      "id": "9244db49-9758-46b6-a952-c46d0fb30b7c",
+      "name": "Codex Dictation",
+      "author": "ExactWhisper",
+      "summary": "Experimental: transcribes completed recordings with ChatGPT using your local Codex sign-in.",
+      "models": [
+        "codex-dictation"
+      ],
+      "destination": "https://chatgpt.com/backend-api/transcribe",
+      "requirements": "Sign in to Codex with ChatGPT and use file-backed credential storage. This is not an official OpenAI plugin. It uses an unsupported endpoint that may stop working or be unavailable for your account. Installing does not grant permission to upload audio.",
+      "minimumMacOS": "26.0.0",
+      "architecture": "arm64",
+      "version": "0.1.0",
+      "bytes": 232000,
+      "sha256": "2621d2d6d815f99ca1c9bd2503774ec5091ab37a41652eacbb1442c764fdc01e"
+    },
+    {
       "id": "aa5b5f2d-069d-4517-b4e9-51379af85bf7",
       "name": "Parakeet",
       "author": "ExactWhisper",

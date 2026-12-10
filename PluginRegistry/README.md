@@ -4,7 +4,7 @@ Submit source to the **main ExactWhisper repository**, not a binary or a separat
 
 ## Contributor quickstart
 
-1. Start with [the native fixed reply sample](examples/fixed-reply/) and the [v1 executable protocol](../Examples/README.md). Use a stable UUID from `uuidgen` (lowercase). Build an Apple Silicon standalone executable that reads one JSON request and returns one JSON response. Keep all code and dependencies reviewable. Do not write or retain dictation audio or add background services. Use an officially supported provider API if needed; document credentials separately and never put secrets in metadata.
+1. Start with [the native fixed reply sample](examples/fixed-reply/) and the [v1 executable protocol](../Examples/README.md). Use a stable UUID from `uuidgen` (lowercase). Build an Apple Silicon standalone executable that reads one JSON request and returns one JSON response. Keep all code and dependencies reviewable. Do not write or retain dictation audio or add background services. For community submissions, use an officially supported provider API if needed; document credentials separately and never put secrets in metadata.
 2. Test [manual installation](../Examples/README.md#install-the-fixed-reply-sample) with a manifest and its local executable. Pick the engine in a QA workflow and check a short take. If it needs a remote connection, declare the exact audio destination and use the workflow approval; only the user can give it.
 3. Open a PR with the source, `LICENSE`, a `README.md` with build steps and provider requirements, and one `PluginRegistry/community-v1/<uuid>.json`. [Copy the sample entry](community-v1/4a4f28f0-680c-4248-9238-a8a9aaad941d.json). Set `sourceDirectory` to your checked-in directory; only source review fields are accepted, never release URLs, checksums or binaries. Run `python3 scripts/plugin_catalog.py validate`. PR CI checks metadata against the base branch validator without running contributor code or accessing signing secrets.
 
@@ -36,6 +36,10 @@ Reviewers check source and dependencies, licensing, exact audio destination and 
 [Parakeet](plugins/parakeet/), [Cohere Transcribe (Local)](plugins/cohere-local/) and [OpenAI Compatible](plugins/openai-compatible/) are released by the same maintainer process. Official plugin titles identify the engine family, not a downloaded model. The signed host reserves their IDs and supplies consistent titles; authors cannot claim Official status by editing metadata. The local plugins use reviewed model-data lists included in the signed app, one per model ID. Installing a plugin does not fetch a model. The signed executable must support every model ID in its catalog entry. Changing the pinned files or introducing a new official model ID needs a new host build. Publish a catalog entry with additional model IDs only after the corresponding signed, notarized executable is available. Do not ship helper executables, downloaded runtimes, archives or extra libraries.
 
 OpenAI Compatible’s `destination: null` is a registry placeholder: Discover displays **Configurable server**, not **On-device**. The host records the actual transcription endpoint and workflow approval at setup. The private request extension is limited to this catalog-installed executable; it does not change what manually installed or community plugins receive.
+
+## Experimental plugin
+
+[Codex Dictation](plugins/codex-dictation/) is a maintainer-published experiment in Discover, not an official OpenAI integration. It uses a file-backed Codex sign-in and an unsupported ChatGPT endpoint. It may stop working. Installation does not grant workflow upload permission. This listing does not change the supported-API requirement for community submissions.
 
 ## Public catalog
 
