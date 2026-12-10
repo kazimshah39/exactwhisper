@@ -1,0 +1,23 @@
+name: Validate plugin submissions
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: submission
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: validator
+          persist-credentials: false
+      - name: Validate source-only metadata with the base branch tool
+        run: python3 -I validator/scripts/plugin_catalog.py validate --root submission

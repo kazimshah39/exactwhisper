@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "id": "427ff526-acde-4f5b-ae5c-af76aef661ba",
+  "name": "Fixed Reply Sample",
+  "executable": "/absolute/path/to/Examples/fixed-reply.sh",
+  "destination": null,
+  "models": ["fixed-reply"]
+}

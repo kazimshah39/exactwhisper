@@ -1,0 +1,35 @@
+name: macOS checks
+
+on:
+  pull_request:
+    paths:
+      - 'ExactWhisper/**'
+      - 'Tests/**'
+      - 'Examples/**'
+      - 'PluginRegistry/plugins/**'
+      - 'project.yml'
+      - 'scripts/check-macos.sh'
+      - '.github/workflows/macos-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  headless:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install build tool
+        run: command -v xcodegen || brew install xcodegen
+      - name: Run command-line tests
+        run: bash scripts/check-macos.sh
+      - name: Compile the app without launching or signing it
+        run: bash scripts/check-macos.sh build

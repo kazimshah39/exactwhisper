@@ -1,0 +1,105 @@
+import CryptoKit
+import Foundation
+
+extension SpeechRoutesChecks {
+    static func officialModels(root: URL, workspace: URL, audio: URL) async throws {
+        let nano = OfficialLocalModel.cohereNano
+        let full = OfficialLocalModel.cohereFull
+        let models = [nano, full]
+        let bundleURL = workspace.appending(path: "ModelPins.bundle")
+        try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
+        let pins = root.appending(path: "PluginRegistry/plugins/cohere-local")
+        for model in models {
+            let bytes = try Data(contentsOf: pins.appending(path: "\(model.assetResource).json"))
+            let assets = try JSONDecoder().decode([OfficialModelStorage.Asset].self, from: bytes)
+            try OfficialModelStorage.Definition(entry: model.entry, assets: assets).validate()
+            precondition(assets.count == 1 && assets[0].path == model.entry)
+
+            // Same name and verification logic as the packaged model, with tiny distinct payloads.
+            let data = Data(model.rawValue.utf8)
+            let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            let fixture: [[String: Any]] = [["path": model.entry, "url": assets[0].url.absoluteString,
+                                              "bytes": data.count, "sha256": hash]]
+            try JSONSerialization.data(withJSONObject: fixture)
+                .write(to: bundleURL.appending(path: "\(model.assetResource).json"))
+        }
+        guard let bundle = Bundle(url: bundleURL) else { preconditionFailure("Missing model fixture bundle") }
+        let storage = OfficialModelStorage(root: workspace, bundle: bundle)
+        func stage(_ model: OfficialLocalModel) throws -> URL {
+            let folder = workspace.appending(path: "Models/Plugins/\(model.plugin.rawValue)/\(model.rawValue)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: model.entry)
+            try Data(model.rawValue.utf8).write(to: file)
+            return file
+        }
+
+        let feedURL = root.appending(path: "PluginRegistry/catalog-v1.json")
+        var feed = try JSONSerialization.jsonObject(with: Data(contentsOf: feedURL)) as! [String: Any]
+        var entries = feed["plugins"] as! [[String: Any]]
+        let index = entries.firstIndex { $0["id"] as? String == OfficialPlugin.cohere.rawValue }!
+        let publishedCount = entries.count
+        entries[index]["models"] = models.map(\.rawValue)
+        feed["plugins"] = entries
+        let catalog = try PluginCatalog.decode(JSONSerialization.data(withJSONObject: feed))
+        precondition(catalog.count == publishedCount)
+        let entry = catalog[index]
+        precondition(entry.models == models.map(\.rawValue))
+        for invalid in [[nano.rawValue, OfficialLocalModel.parakeetV3.rawValue], [nano.rawValue, nano.rawValue], ["unreviewed"]] {
+            entries[index]["models"] = invalid
+            feed["plugins"] = entries
+            do {
+                _ = try PluginCatalog.decode(JSONSerialization.data(withJSONObject: feed))
+                preconditionFailure("Accepted invalid official model list: \(invalid)")
+            } catch let error as EngineError {
+                precondition(error.localizedDescription == PluginCatalog.invalidCatalog.localizedDescription)
+            }
+        }
+
+        let binary = workspace.appending(path: "dual-model-test")
+        let program = """
+        #!/usr/bin/python3 -I
+        import json, pathlib, sys
+        request = json.load(sys.stdin)
+        model = request['model']
+        path = pathlib.Path(request['settings']['modelPath'])
+        assert path.name == model + '.gguf' and path.parent.name == model
+        assert path.read_text() == model
+        print(json.dumps({'version': 1, 'text': model}))
+        """
+        try Data(program.utf8).write(to: binary)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        let manifest = try entry.manifest(executable: binary)
+        let connection = EngineConnection(id: UUID(), name: entry.name, kind: .plugin, manifest: manifest,
+                                          catalogVersion: entry.version, catalogSHA256: entry.sha256)
+        let nanoChoice = ModelChoice(connectionID: connection.id, model: nano.rawValue)
+        let fullChoice = ModelChoice(connectionID: connection.id, model: full.rawValue)
+        let workflows = [DictationShortcut(name: "Nano QA", primary: nanoChoice, backup: fullChoice),
+                         DictationShortcut(name: "Full QA", primary: fullChoice)]
+        let saved = try JSONEncoder().encode(workflows)
+        let restored = try JSONDecoder().decode([DictationShortcut].self, from: saved)
+        precondition(restored == workflows && connection.modelName(fullChoice.model) == "Transcribe 2")
+
+        let nanoPath = try stage(nano)
+        let firstStates = await (storage.status(nano), storage.status(full))
+        precondition(firstStates.0.isReadyOffline && firstStates.1.canDownload)
+        let fullPath = try stage(full)
+        for (workflow, expectedPath) in zip(restored, [nanoPath, fullPath]) {
+            let model = connection.officialPlugin!.localModel(workflow.primary.model)!
+            let path = try await storage.pathForTake(model)
+            precondition(path == expectedPath)
+            let result = try await PluginSpeech.transcribe(.init(audioURL: audio, model: workflow.primary.model, language: "en-US"),
+                                                           manifest: manifest, settings: ["modelPath": path.path])
+            precondition(result == workflow.primary.model)
+        }
+        try Data(repeating: 0, count: full.rawValue.utf8.count).write(to: fullPath, options: .atomic)
+        let corrupt = await storage.status(full)
+        precondition(corrupt.canDownload, "Same-size corruption must not be ready")
+        _ = try stage(full)
+        try await storage.remove(full)
+        let afterRemoval = await (storage.status(nano), storage.status(full))
+        precondition(afterRemoval.0.isReadyOffline && afterRemoval.1.canDownload)
+        let remaining = try await storage.pathForTake(nano)
+        precondition(remaining == nanoPath && !FileManager.default.fileExists(atPath: fullPath.path))
+        print("Official models: accepted two Cohere IDs, rejected other IDs, routed two saved workflows to distinct verified paths, and kept Nano ready after removing Transcribe 2.")
+    }
+}
