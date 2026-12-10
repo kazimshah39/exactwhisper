@@ -78,7 +78,7 @@ endforeach()
 file(CONFIGURE OUTPUT cohere_models.inc CONTENT "${cohere_models}" @ONLY)
 target_compile_definitions(cohere-local PRIVATE GGML_USE_METAL HAVE_BLAS ACCELERATE_NEW_LAPACK)
 target_include_directories(cohere-local PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${src}" "${CRISPASR_SOURCE}/ggml/src")
-target_link_libraries(cohere-local PRIVATE ggml "-framework Foundation" "-framework Accelerate")
+target_link_libraries(cohere-local PRIVATE ggml "-framework Foundation" "-framework Accelerate" "-framework Metal" "-framework CoreGraphics")
 target_link_options(cohere-local PRIVATE -Wl,-dead_strip)
 
 # Carry the MIT and upstream third-party notices in the released executable too.

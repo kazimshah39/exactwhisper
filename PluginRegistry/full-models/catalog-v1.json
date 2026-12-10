@@ -36,9 +36,9 @@
       "requirements": "Download Transcribe 2 Nano, either Transcribe 2 variant, or one of four Transcribe 03-2026 variants. The 03-2026 models need a language selected in the workflow. Each download is verified; no account or internet connection is needed for transcription.",
       "minimumMacOS": "26.0.0",
       "architecture": "arm64",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "bytes": 7573808,
-      "sha256": "d6e08e4eedd741db5714f465d6ea66a85d79029a53773e66aac6bf3e3b28faf1"
+      "sha256": "84ac54d45448b99bd4dfa11065ac1394aa6844823d12a2c1eb4b5b8a0a4425e7"
     },
     {
       "id": "aa5b5f2d-069d-4517-b4e9-51379af85bf7",
