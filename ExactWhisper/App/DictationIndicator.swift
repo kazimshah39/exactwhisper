@@ -238,8 +238,7 @@ private struct IndicatorPill: View {
                     .clipShape(.rect(cornerRadius: 3))
             } else if notice.phase == .recording {
                 Circle().fill(.red).frame(width: 6, height: 6)
-            } else if notice.phase == .inserting {
-                Image(systemName: "checkmark").font(.system(size: 12, weight: .medium))
+
             }
             if notice.canCancel {
                 ZStack {
@@ -283,7 +282,6 @@ private extension DictationController.Notice.Phase {
         switch self {
         case .recording: 69
         case .processing: 62
-        case .inserting: 38
         case .message, .fallback: 360
         }
     }

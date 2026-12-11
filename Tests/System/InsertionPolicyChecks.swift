@@ -54,32 +54,14 @@ struct InsertionPolicyChecks {
         precondition(fallback(.explicit) && fallback(.explicit, window: false, child: true, element: true))
         precondition(!fallback(.explicit, window: false))
         precondition(!fallback(.automatic, marker: true, modal: true) && !fallback(.explicit, modal: true))
-        let ghostty = "com.mitchellh.ghostty"
-        precondition(!Target.allowsDestination(.automatic, bundleID: ghostty, terminal: false))
-        precondition(!Target.allowsDestination(.automatic, bundleID: nil, terminal: true))
-        precondition(Target.allowsDestination(.explicit, bundleID: ghostty, terminal: true))
-        precondition(Target.allowsDestination(.automatic, bundleID: "com.apple.TextEdit", terminal: false))
-
-        func late(_ waiting: Bool = true, active: Bool = true, app: Bool = true, window: Bool = true,
-                  document: Bool = true, editable: Bool = true, modal: Bool = false) -> Bool {
-            Target.allowsLateFocus(waiting: waiting, windowStayedActive: active, sameApp: app, sameWindow: window,
-                                   sameDocument: document, editableFocus: editable, modal: modal)
-        }
-        precondition(late())
-        precondition(!late(false) && !late(active: false) && !late(app: false) && !late(window: false))
-        precondition(!late(document: false) && !late(editable: false) && !late(modal: true))
-
-        let start = InsertionTarget.Interaction(keys: 40, clicks: [2, 5, 7])
-        let stopped = InsertionTarget.Interaction(keys: 41, clicks: [2, 5, 7])
-        let switched = InsertionTarget.Interaction(keys: 42, clicks: [2, 5, 7])
-        precondition(start.matches(start) && !start.matches(stopped) && start.matches(stopped, allowingKeyDowns: 1))
-        precondition(!start.matches(switched, allowingKeyDowns: 1) && !stopped.matches(switched))
-        for button in 0..<3 {
-            var clicks = start.clicks
+        let stopped = Target.Interaction(keys: 41, clicks: [2, 5, 7])
+        precondition(stopped == .init(keys: 41, clicks: [2, 5, 7]))
+        precondition(stopped != .init(keys: 42, clicks: stopped.clicks))
+        for button in stopped.clicks.indices {
+            var clicks = stopped.clicks
             clicks[button] += 1
-            precondition(!start.matches(.init(keys: 41, clicks: clicks), allowingKeyDowns: 1))
+            precondition(stopped != .init(keys: stopped.keys, clicks: clicks))
         }
-        precondition(InsertionTarget.Interaction(keys: .max, clicks: []).matches(.init(keys: 0, clicks: []), allowingKeyDowns: 1))
         precondition(TextInsertion.isSingleLineTerminalText("Rune: ü"))
         for unsafe in ["a\nb", "a\rb", "a\u{2028}b", "a\u{1B}b", "a\tb"] {
             precondition(!TextInsertion.isSingleLineTerminalText(unsafe))
@@ -95,6 +77,6 @@ struct InsertionPolicyChecks {
             precondition(event.flags.rawValue == CGEventFlags.maskCommand.rawValue | 0x0008)
             precondition(event.getIntegerValueField(.keyboardEventKeycode) == Int64(key))
         }
-        print("Insertion policy passed: native, browser and opaque editors; Command–V reservation; automatic vs. explicit targets; protected controls; focus during dictation; input changes; paste events.")
+        print("Insertion policy passed: native, browser and opaque editors; Command–V reservation; automatic vs. explicit targets; protected controls; input changes after stop; paste events.")
     }
 }

@@ -61,9 +61,13 @@ struct NativeInsertionChecks {
             if (\(opaque)) document.title = 'ExactWhisper QA clicked';
           });
           let pastes = 0, enter = 0;
-          // A same-page title change should not block the already pinned editor.
+          // Change the title asynchronously, without key input after target capture.
           document.addEventListener('keydown', e => {
-            if (e.key === 'F8') { e.preventDefault(); document.title = 'ExactWhisper QA updated title'; }
+            if (e.key === 'F8') {
+              e.preventDefault();
+              document.title = 'ExactWhisper QA pending title change';
+              setTimeout(() => document.title = 'ExactWhisper QA updated title', 1000);
+            }
             if (e.key === 'F9') {
               e.preventDefault();
               history.replaceState(null, '', '#different-document-address');
@@ -89,9 +93,6 @@ struct NativeInsertionChecks {
             try clickWindowCenter(in: chrome)
             guard await waitForWindowTitle("ExactWhisper QA clicked", in: chrome) else { throw CheckError("The editor did not receive the click") }
         }
-        guard let recording = InsertionTarget.captureRecording(expectsStopKey: false) else {
-            throw CheckError("Browser fixture did not expose the starting window: \(focusStatus(chrome))")
-        }
         let board = NSPasteboard.general
         board.clearContents()
         guard board.setString("clipboard ", forType: .string) else { throw CheckError("Couldn’t seed the QA clipboard") }
@@ -102,11 +103,16 @@ struct NativeInsertionChecks {
                 throw CheckError("Browser did not focus the editor: \(focusStatus(chrome))")
             }
         }
-        guard let target = recording.targetAtStop() else {
+        if !opaque {
+            press(kVK_F8, to: chrome, flags: [])
+            guard await waitForWindowTitle("ExactWhisper QA pending title change", in: chrome) else {
+                throw CheckError("Browser fixture did not schedule the title change")
+            }
+        }
+        guard let target = InsertionTarget.capture(purpose: .automatic) else {
             throw CheckError("Browser editor could not be pinned at stop: \(focusStatus(chrome))")
         }
         if !opaque {
-            press(kVK_F8, to: chrome, flags: [])
             guard await waitForWindowTitle("ExactWhisper QA updated title", in: chrome) else {
                 throw CheckError("Browser fixture did not change its page title")
             }
@@ -142,23 +148,28 @@ struct NativeInsertionChecks {
             print("Chrome without forced Accessibility: automatic and explicit paste, immediate Command–V, no Enter, and clipboard restoration passed.")
             return
         }
-        guard let pinned = InsertionTarget.captureRecording(expectsStopKey: false) else {
-            throw CheckError("Could not capture the already focused editor")
+        guard let stopped = InsertionTarget.capture(purpose: .automatic) else {
+            throw CheckError("Could not capture the first field at stop")
         }
         press(kVK_Tab, to: chrome, flags: [])
-        guard await waitForField("Other field", in: chrome) else { throw CheckError("Did not focus the second field") }
-        if let stopped = pinned.targetAtStop(), await TextInsertion.insert("Must not move", target: stopped) {
-            throw CheckError("The already focused editor was retargeted")
+        guard await waitForField("Other field", in: chrome),
+              !(await TextInsertion.insert("Must not move", target: stopped)) else {
+            throw CheckError("A field change after stop did not block paste")
+        }
+        guard let nextStop = InsertionTarget.capture(purpose: .automatic),
+              await TextInsertion.insert("second field", target: nextStop),
+              await waitForText("second field", in: chrome) else {
+            throw CheckError("A fresh capture did not paste into the second field")
         }
         press(kVK_Tab, to: chrome, flags: .maskShift)
         guard await waitForText("before auto clipboard repeat after", in: chrome),
-              let oldAddress = InsertionTarget.captureRecording(expectsStopKey: false)?.targetAtStop() else {
+              let oldAddress = InsertionTarget.capture(purpose: .automatic) else {
             throw CheckError("Could not pin the editor before changing its address")
         }
         press(kVK_F9, to: chrome, flags: [])
         guard await waitForWindowTitle("ExactWhisper QA changed address", in: chrome),
               !(await TextInsertion.insert("Must not paste", target: oldAddress)),
-              let stale = InsertionTarget.captureRecording(expectsStopKey: false)?.targetAtStop() else {
+              let stale = InsertionTarget.capture(purpose: .automatic) else {
             throw CheckError("Browser must reject a changed address and allow a fresh target before switching tabs")
         }
         press(kVK_ANSI_T, to: chrome)
@@ -166,7 +177,7 @@ struct NativeInsertionChecks {
               !(await TextInsertion.insert("Must not paste", target: stale)) else {
             throw CheckError("Browser did not reject a stale tab")
         }
-        print("Chrome: late-focus paste, immediate Command–V, repeat paste, pinned field and stale address/tab rejection, no Enter, and clipboard restoration passed.")
+        print("Chrome: stop-time field selection, immediate Command–V, repeat paste, stale field/address/tab rejection, no Enter, and clipboard restoration passed.")
     }
 
     static func clickWindowCenter(in app: NSRunningApplication) throws {

@@ -27,11 +27,16 @@ Most entries below are historical and describe the indicated build only. Native 
 
 - A disposable profile verified reopening persisted history, all three retention choices, the 20-entry cap, expiry on disk, deletion, backup exclusion, and safe handling of unreadable or unwritable history. The unsigned app build passed. No interactive Settings or clipboard test; the daily app was left alone.
 
-## Ghostty → Herdr → Pi paste investigation
+## Stop-time auto-paste
+
+- In headless Tart on macOS 26.6.2, the signed QA build used the registered start/stop and Paste Last shortcuts with fixed-reply audio in Ghostty 1.4.0 → Herdr 0.9.5 → Pi 1.9.1. Three stable pastes reached the Pi draft. A same-title keyboard switch **before** stop pasted only into the new pane; the same switch **after** stop pasted into neither. Paste Last reached the selected pane. A caret move after stop and a multiline Raw result skipped quietly. Plain and rich clipboard data were restored, and no Pi prompt was submitted. The synthetic Fn / Globe trial also passed.
+- The native Chrome fixture passed with and without forced renderer Accessibility. Insertion policy and clipboard checks passed; the arm64 daily build passed strict signing verification. Evidence: `build/qa/paste-at-stop/`. No physical Globe, live microphone, or live provider test. A tool-driven Herdr pane switch can still be invisible when the Ghostty surface and title stay the same.
+
+## Earlier Ghostty → Herdr → Pi paste investigation
 
 - On macOS 26.6.2 in headless Tart, a signed ExactWhisper Debug build used the real Press Start/Stop and Paste Last shortcuts with a fixed-reply plugin. Ghostty 1.4.0 → Herdr 0.9.5 → Pi 1.9.1 accepted all six consecutive pastes into a stable Pi draft, including Unicode. A separate synthetic Fn / Globe test also pasted into the draft. The original plain text and rich text clipboard data were restored, and no prompt was submitted.
 - Herdr copy mode swallowed a posted paste; after leaving copy mode, Paste Last reached the draft. A title-only window change during transcription blocked auto-paste even without a pane switch, and Paste Last still worked. Multiline Raw text and leaving and returning to Ghostty did not auto-paste. Auto-paste skips showed no extra message.
-- **Open issue:** switching to a different Herdr pane after stop can send the result to that pane when the host window title is unchanged. This reproduced with Herdr keyboard navigation (including the default title format) and an API-driven focus change. A posted ⌘V is not proof of delivery to the intended pane. Do not remove the title guard without a way to distinguish panes.
+- In the earlier build, switching to a different Herdr pane after stop sent the result to that pane when the host window title was unchanged. This reproduced with Herdr keyboard navigation and an API-driven focus change. Stop-time auto-paste now guards against intervening user input; the API-driven case remains a limit. A posted ⌘V is not proof of delivery to the intended pane.
 - Host insertion policy and clipboard checks passed. No app behavior changes, physical microphone, physical Globe key, or live provider tests. Evidence: `build/qa/herdr-paste/matrix*.log` and `host-insertion-checks.log` in that folder.
 
 ## Downloaded models in workflow pickers

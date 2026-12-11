@@ -6,7 +6,7 @@ A lightweight, shortcut-first macOS dictation app for Apple Silicon. Switch from
 
 ## Install ExactWhisper
 
-**[Download for Mac](https://github.com/kazimshah39/exactwhisper/releases/download/v0.2.0/ExactWhisper-0.2.0-arm64.dmg)** · [Release notes](https://github.com/kazimshah39/exactwhisper/releases/tag/v0.2.0)
+**[Download for Mac](https://github.com/kazimshah39/exactwhisper/releases/download/v0.2.1/ExactWhisper-0.2.1-arm64.dmg)** · [Release notes](https://github.com/kazimshah39/exactwhisper/releases/tag/v0.2.1)
 
 Open the downloaded `.dmg`, drag **ExactWhisper** into **Applications**, then open it from there. The app is signed with Developer ID and notarized by Apple. No Xcode or Homebrew is needed.
 
@@ -16,7 +16,7 @@ Open the downloaded `.dmg`, drag **ExactWhisper** into **Applications**, then op
 2. In **Workflows**, follow the Apple Speech setup if prompted. macOS may need to download language files. You don’t need an account or a plugin.
 3. Press **Option–Space**, say a short sentence, then press **Option–Space** again. Open **History** to see and copy what you said, even if paste at the cursor is off.
 
-For Ghostty and other terminals that ExactWhisper recognizes, use **Paste Last Dictation** or copy from History. Automatic paste stays off there because ExactWhisper can’t verify which pane is active.
+Auto-paste uses the cursor you’re at when you stop recording, including in Ghostty. If ExactWhisper detects that you moved after stopping, it skips the paste. Use **Paste Last Dictation** or copy from History.
 
 Closing Settings hides the Dock icon without stopping dictation. Reopen ExactWhisper from Applications or Spotlight to see Settings. Use **Quit ExactWhisper** to stop it.
 

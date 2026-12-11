@@ -24,101 +24,39 @@ final class InsertionTarget {
         let title: String?
         let webArea: AXUIElement?
         let webURL: URL?
-        let editableFocus: Bool
-        let focusConfirmed: Bool
-        let modal: Bool
-        let protectedFocus: Bool
-        let terminal: Bool
-
-        var hasWindowMarker: Bool { document?.isEmpty == false || title?.isEmpty == false || webArea != nil }
-        var canWaitForEditor: Bool { window != nil && hasWindowMarker && !focusConfirmed && !modal && !protectedFocus }
     }
 
     private let snapshot: Snapshot
     private let purpose: Purpose
-    private let expectsStopKey: Bool
-    private let tracksDocument: Bool
-    private let waitsForEditor: Bool
+    private let interaction: Interaction?
     fileprivate var application: NSRunningApplication { snapshot.application }
     fileprivate var method: Method? { snapshot.method }
     fileprivate var element: AXUIElement? { snapshot.element }
-    private var interaction: Interaction?
     private var observer: AXObserver?
     private var appActivation: (any NSObjectProtocol)?
     private var valid = true
-    private var windowUnchanged = true
-    private var watchesWindow = false
 
-    private init(_ snapshot: Snapshot, purpose: Purpose, expectsStopKey: Bool, tracksDocument: Bool = false,
-                 waitsForEditor: Bool = false) {
+    private init(_ snapshot: Snapshot, purpose: Purpose, interaction: Interaction?) {
         self.snapshot = snapshot
         self.purpose = purpose
-        self.expectsStopKey = expectsStopKey
-        self.tracksDocument = tracksDocument
-        self.waitsForEditor = waitsForEditor
+        self.interaction = interaction
     }
 
     isolated deinit { cancelObservation() }
 
-    static func capture(purpose: Purpose = .explicit) -> InsertionTarget? {
+    /// Automatic capture is called once, when recording stops. Explicit paste captures its own destination.
+    static func capture(purpose: Purpose) -> InsertionTarget? {
         let interaction = Interaction.current()
-        guard let snapshot = focusedSnapshot(for: purpose), snapshot.method != nil else { return nil }
-        return makeTarget(snapshot, purpose: purpose, interaction: interaction)
-    }
-
-    static func captureRecording(expectsStopKey: Bool) -> InsertionTarget? {
-        let interaction = Interaction.current()
-        guard let snapshot = focusedSnapshot(for: .automatic, tracksDocument: true) else { return nil }
-        let waits = snapshot.canWaitForEditor
-        guard waits || snapshot.method != nil else { return nil }
-        return makeTarget(snapshot, purpose: .automatic, interaction: interaction, expectsStopKey: expectsStopKey,
-                          tracksDocument: true, waitsForEditor: waits)
-    }
-
-    private static func makeTarget(_ snapshot: Snapshot, purpose: Purpose, interaction: Interaction,
-                                   expectsStopKey: Bool = false, tracksDocument: Bool = false,
-                                   waitsForEditor: Bool = false, pinInteraction: Bool = false) -> InsertionTarget? {
-        let target = InsertionTarget(snapshot, purpose: purpose, expectsStopKey: expectsStopKey,
-                                     tracksDocument: tracksDocument, waitsForEditor: waitsForEditor)
-        if pinInteraction || snapshot.method == .fallbackPaste || (purpose == .explicit && snapshot.method != .selectedText) {
-            target.interaction = interaction
-        }
+        guard let snapshot = focusedSnapshot(for: purpose), let method = snapshot.method else { return nil }
+        let target = InsertionTarget(snapshot, purpose: purpose,
+                                     interaction: purpose == .automatic || method != .selectedText ? interaction : nil)
         guard target.beginObservation(), target.stillFocused() else { return nil }
         return target
     }
 
-    /// Select once, at key release/second press, not when transcription finishes.
-    func targetAtStop() -> InsertionTarget? {
-        let now = Interaction.current()
-        if waitsForEditor, watchesWindow, windowUnchanged,
-           let current = Self.focusedSnapshot(for: .automatic, tracksDocument: true),
-           Self.allowsLateFocus(waiting: waitsForEditor, windowStayedActive: windowUnchanged,
-             sameApp: application == current.application, sameWindow: Self.same(snapshot.window, current.window),
-             sameDocument: sameDocument(as: current, allowingNewWebArea: true),
-             editableFocus: current.editableFocus && current.method != nil && !current.terminal, modal: current.modal) {
-            cancelObservation()
-            return Self.makeTarget(current, purpose: .automatic, interaction: now, tracksDocument: true, pinInteraction: true)
-        }
-        // Opaque editors can still take the original paste if focus and input stayed put.
-        // Allow the configured stop chord's key-down, but no other intervening input.
-        guard valid, method != nil,
-              interaction?.matches(now, allowingKeyDowns: expectsStopKey ? 1 : 0) ?? true else {
-            cancelObservation()
-            return nil
-        }
-        if interaction != nil { interaction = now }
-        return self
-    }
-
-    static func allowsLateFocus(waiting: Bool, windowStayedActive: Bool, sameApp: Bool, sameWindow: Bool,
-                                sameDocument: Bool, editableFocus: Bool, modal: Bool) -> Bool {
-        waiting && windowStayedActive && sameApp && sameWindow && sameDocument && editableFocus && !modal
-    }
-
     /// Invalidates the snapshot immediately and releases its notifications.
-    func cancelObservation() {
+    fileprivate func cancelObservation() {
         valid = false
-        windowUnchanged = false
         if let observer {
             CFRunLoopSourceInvalidate(AXObserverGetRunLoopSource(observer))
             self.observer = nil
@@ -129,7 +67,7 @@ final class InsertionTarget {
         }
     }
 
-    struct Interaction {
+    struct Interaction: Equatable {
         let keys: UInt32
         let clicks: [UInt32]
 
@@ -137,10 +75,6 @@ final class InsertionTarget {
             let buttons: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
             return .init(keys: CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown),
                          clicks: buttons.map { CGEventSource.counterForEventType(.hidSystemState, eventType: $0) })
-        }
-
-        func matches(_ other: Self, allowingKeyDowns: UInt32 = 0) -> Bool {
-            clicks == other.clicks && other.keys &- keys <= allowingKeyDowns
         }
     }
 
@@ -179,13 +113,7 @@ final class InsertionTarget {
         }
     }
 
-    static func allowsDestination(_ purpose: Purpose, bundleID: String?, terminal: Bool) -> Bool {
-        // A terminal can switch panes without changing its window, title, or AX field.
-        // The explicit Paste Last shortcut can still use the terminal's current pane.
-        purpose == .explicit || (!terminal && bundleID != "com.mitchellh.ghostty")
-    }
-
-    private static func focusedSnapshot(for purpose: Purpose, tracksDocument: Bool = false) -> Snapshot? {
+    private static func focusedSnapshot(for purpose: Purpose) -> Snapshot? {
         guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
               let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
@@ -206,8 +134,9 @@ final class InsertionTarget {
         var enabled: Bool?
         var editable: Bool?
         var exact = false
-        var focused = false
-        var terminal = false
+        // Ghostty can expose a terminal as a text area or only an opaque container.
+        // Never attempt a direct write or allow control characters into that surface.
+        var terminal = app.bundleIdentifier == "com.mitchellh.ghostty"
         if let focus {
             AXUIElementSetMessagingTimeout(focus, 0.05)
             guard let focusRole = focus.optionalAttribute(kAXRoleAttribute, as: String.self),
@@ -225,22 +154,16 @@ final class InsertionTarget {
             if let role, textRoles.contains(role) || role == "AXDocument" {
                 guard let editability = focus.optionalAttribute("AXEditable", as: Bool.self) else { return nil }
                 editable = editability
-            } else if tracksDocument && (role == "AXWebArea" || role == kAXGroupRole) {
-                // Missing editability for a wrapper is not evidence of a text editor.
-                editable = focus.optionalAttribute("AXEditable", as: Bool.self).flatMap { $0 }
             }
-            focused = focus.attribute(kAXFocusedAttribute) as? Bool == true
-            exact = owner != nil && reportedWindow != nil && focused
-            // Ghostty reports its terminal as an AXTextArea. Preserve the terminal guard.
-            terminal = role == "AXTerminal" || (app.bundleIdentifier == "com.mitchellh.ghostty" &&
-                role == kAXTextAreaRole && focus.attribute(kAXHelpAttribute) as? String == "Terminal content area")
+            exact = owner != nil && reportedWindow != nil && focus.attribute(kAXFocusedAttribute) as? Bool == true
+            terminal = terminal || role == "AXTerminal"
         }
         var surface = Surface.unknown
         var visible = false
         var selectedTextWritable = false
         var valueWritable = false
         var webArea: AXUIElement?
-        if let focus, (exact && role.map({ textRoles.contains($0) }) == true) || tracksDocument {
+        if let focus, !terminal, purpose == .automatic || (exact && role.map({ textRoles.contains($0) }) == true) {
             (surface, webArea) = fieldSurface(focus, role: role, in: app)
         }
         if let focus, exact, !terminal, enabled != false, editable != false, subrole != kAXSecureTextFieldSubrole,
@@ -254,45 +177,37 @@ final class InsertionTarget {
         // Compare only the active web area's address, never its text or selection.
         // Without a valid address, keep using the stricter title check.
         let webURL = (webArea?.attribute(kAXURLAttribute) as? URL).flatMap { $0.scheme != nil ? $0 : nil }
-        let protectedFocus = role == kAXSecureTextFieldSubrole || subrole == kAXSecureTextFieldSubrole
         var method = chooseMethod(role: role, subrole: subrole, enabled: enabled,
                                   editable: role == kAXGroupRole || role == "AXWebArea" ? nil : editable,
                                   exactField: exact, selectedTextWritable: selectedTextWritable, valueWritable: valueWritable,
                                   surface: surface, visible: visible, terminal: terminal)
-        let hasEditorRole = role.map { textRoles.contains($0) } == true
-        let editorKind = hasEditorRole || role == "AXDocument" || role == "AXWebArea" || role == kAXGroupRole
-        let focusConfirmed = terminal || ((hasEditorRole || (editorKind && editable == true)) &&
-            window != nil && (focused || reportedFocus != nil))
-        let editableFocus = focusConfirmed && !protectedFocus && enabled != false && editable != false
         var document: String?
         var title: String?
         var modal = role == kAXSheetRole
-        if let window, tracksDocument || method == .fallbackPaste {
+        if let window, purpose == .automatic || method == .fallbackPaste {
             if let windowSubrole = window.optionalAttribute(kAXSubroleAttribute, as: String.self),
                let isModal = window.optionalAttribute(kAXModalAttribute, as: Bool.self),
                let sheets = window.optionalAttribute("AXSheets", as: [AXUIElement].self) {
                 modal = modal || windowSubrole == kAXDialogSubrole || windowSubrole == kAXSystemDialogSubrole ||
                     isModal == true || sheets?.isEmpty == false
             } else {
-                // Failed reads cannot authorize a late target or opaque paste. Do not
-                // newly block an already verified native field for that reason alone.
+                // Failed reads cannot authorize an opaque or terminal paste. Do not
+                // block a verified native field for that reason alone.
                 modal = true
             }
             document = window.attribute(kAXDocumentAttribute) as? String
             title = window.attribute(kAXTitleAttribute) as? String
         }
-        if method == .fallbackPaste {
+        if method == .fallbackPaste || (purpose == .automatic && method == .terminalPaste) {
             let focusedChild = focus != nil && role != nil && role != kAXWindowRole && role != kAXApplicationRole && role != kAXUnknownRole
             if !allowsFallback(purpose, hasWindow: window != nil, hasFocusedChild: focusedChild,
                                hasFocusedElement: focus != nil,
                                hasWindowMarker: document?.isEmpty == false || title?.isEmpty == false || webURL != nil,
                                modal: modal) { method = nil }
         }
-        guard allowsDestination(purpose, bundleID: app.bundleIdentifier, terminal: terminal),
-              app == NSWorkspace.shared.frontmostApplication, !IsSecureEventInputEnabled() else { return nil }
+        guard app == NSWorkspace.shared.frontmostApplication, !IsSecureEventInputEnabled() else { return nil }
         return Snapshot(application: app, window: window, element: focus, method: method, role: role,
-                        document: document, title: title, webArea: webArea, webURL: webURL, editableFocus: editableFocus,
-                        focusConfirmed: focusConfirmed, modal: modal, protectedFocus: protectedFocus, terminal: terminal)
+                        document: document, title: title, webArea: webArea, webURL: webURL)
     }
 
     /// An incomplete ancestry is never enough evidence for a direct write.
@@ -318,7 +233,7 @@ final class InsertionTarget {
 
     private func beginObservation() -> Bool {
         let pid = application.processIdentifier
-        let requireAXObservers = purpose == .automatic && method != nil && method != .fallbackPaste
+        let requireAXObservers = purpose == .automatic && (method == .selectedText || method == .paste)
         var value: AXObserver?
         if AXObserverCreate(pid, Self.focusChanged, &value) == .success, let value {
             let root = AXUIElementCreateApplication(pid)
@@ -326,9 +241,8 @@ final class InsertionTarget {
             for event in [kAXFocusedUIElementChangedNotification, kAXFocusedWindowChangedNotification] {
                 let result = AXObserverAddNotification(value, root, event as CFString, context)
                 guard result == .success || !requireAXObservers else { return false }
-                if event == kAXFocusedWindowChangedNotification { watchesWindow = result == .success }
             }
-            if (tracksDocument || method == .fallbackPaste), let window = snapshot.window {
+            if (purpose == .automatic || method == .fallbackPaste), let window = snapshot.window {
                 _ = AXObserverAddNotification(value, window, kAXTitleChangedNotification as CFString, context)
             }
             observer = value
@@ -351,30 +265,32 @@ final class InsertionTarget {
         let kind = notification as String
         MainActor.assumeIsolated {
             if kind == kAXTitleChangedNotification, target.snapshot.webURL != nil { return }
-            if target.waitsForEditor && kind == kAXFocusedUIElementChangedNotification { target.valid = false }
-            else { target.cancelObservation() }
+            target.cancelObservation()
         }
     }
 
     fileprivate func stillFocused() -> Bool {
-        guard valid, !application.isTerminated, let current = Self.focusedSnapshot(for: purpose, tracksDocument: tracksDocument), valid,
+        guard valid, !application.isTerminated, let current = Self.focusedSnapshot(for: purpose),
               application == current.application, method == current.method, snapshot.role == current.role,
               Self.same(snapshot.window, current.window), Self.same(snapshot.element, current.element),
               sameDocument(as: current) else { return false }
-        // Some apps cannot report pane changes. Also reject intervening user
-        // input without monitoring its contents or installing a new event tap.
-        return interaction?.matches(.current()) ?? true
+        return stillUnchanged()
     }
 
-    private func sameDocument(as current: Snapshot, allowingNewWebArea: Bool = false) -> Bool {
+    fileprivate func stillUnchanged() -> Bool {
+        // A caret move or a terminal pane switch may leave Accessibility focus unchanged.
+        // Compare only input counts, not contents. Tool-driven pane switches can be invisible.
+        valid && (interaction.map { $0 == .current() } ?? true)
+    }
+
+    private func sameDocument(as current: Snapshot) -> Bool {
         guard snapshot.document == current.document else { return false }
         if let url = snapshot.webURL {
             // A page can change its title without moving focus (for example, unread counts).
             // Keep the web area and URL pinned rather than treating the title as identity.
             return url == current.webURL && Self.same(snapshot.webArea, current.webArea)
         }
-        return snapshot.title == current.title &&
-            ((allowingNewWebArea && snapshot.webArea == nil) || Self.same(snapshot.webArea, current.webArea))
+        return snapshot.title == current.title && Self.same(snapshot.webArea, current.webArea)
     }
 
     private static func same(_ original: AXUIElement?, _ current: AXUIElement?) -> Bool {
@@ -467,7 +383,8 @@ enum TextInsertion {
                                                 protectWith: protection, verify: target.stillFocused) {
                 // No suspension between this last foreground check and posting the one chord.
                 guard pasteKeysReleased(pasteKey), pasteKey == pasteKeyCode(), canPostPaste(pasteKey),
-                      !IsSecureEventInputEnabled(), NSWorkspace.shared.frontmostApplication == target.application else { return false }
+                      !IsSecureEventInputEnabled(), NSWorkspace.shared.frontmostApplication == target.application,
+                      target.stillUnchanged() else { return false }
                 for event in events { event.post(tap: .cgSessionEventTap) }
                 return true
             }

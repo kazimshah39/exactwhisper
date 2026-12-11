@@ -9,7 +9,7 @@ final class DictationController {
     struct Notice: Equatable {
         var label: String
         var message: String
-        enum Phase { case recording, processing, fallback, inserting, message }
+        enum Phase { case recording, processing, fallback, message }
         var phase: Phase = .message
         var engine: String? = nil
         var canCancel: Bool { phase == .recording || phase == .processing || phase == .fallback }
@@ -37,7 +37,6 @@ final class DictationController {
         let shortcut: DictationShortcut
         let primary: Route
         let backup: Route?
-        let target: InsertionTarget?
         let dictionary: DictionaryLibrary
         let recording: URL
         let started = ContinuousClock.now
@@ -736,10 +735,9 @@ final class DictationController {
             show("Microphone access needed", "Open Settings to allow microphone access, then try again.")
             return
         }
-        let target = shortcut.autoPaste ? InsertionTarget.captureRecording(expectsStopKey: shortcut.mode == .pressStartStop) : nil
         let backup = shortcut.backup.flatMap { $0 == shortcut.primary ? nil : approvedRoute($0, permission: shortcut.backupPermission) }
         let dictionary = settings.dictionary
-        let next = Session(shortcut: shortcut, primary: primary, backup: backup, target: target,
+        let next = Session(shortcut: shortcut, primary: primary, backup: backup,
             dictionary: dictionary, recording: files.newRecording())
         do {
             if fixture == nil { try mic.start(to: next.recording) }
@@ -753,7 +751,7 @@ final class DictationController {
                     _ = await LocalSpeech.status(request)
                 }
             }
-            event("recording", ["route": primary.label, "targetCaptured": target != nil, "ms": milliseconds(since: next.started)])
+            event("recording", ["route": primary.label, "ms": milliseconds(since: next.started)])
             let instruction = shortcut.mode == .holdToTalk ? "Release to finish" : "Press \(shortcut.key?.label ?? "again") to finish"
             show("Recording", instruction,
                  phase: .recording, engine: primary.display(for: shortcut.language))
@@ -763,7 +761,7 @@ final class DictationController {
     private func finish() {
         guard let current = session else { return }
         let released = ContinuousClock.now
-        let target = current.target?.targetAtStop()
+        let target = current.shortcut.autoPaste ? InsertionTarget.capture(purpose: .automatic) : nil
         recording = false
         show("Transcribing…", current.primary.label, phase: .processing,
              engine: current.primary.display(for: current.shortcut.language))
@@ -807,10 +805,7 @@ final class DictationController {
                 }
                 self.recordResult(text, route: result.route)
                 var inserted = false
-                if let target {
-                    self.notice = Notice(label: "Inserting dictation", message: "", phase: .inserting, engine: self.notice?.engine)
-                    inserted = await self.deliver(text, to: target)
-                }
+                if let target { inserted = await self.deliver(text, to: target) }
                 // A result without a safe destination stays in memory without a notice.
                 self.notice = nil
                 let routeLabel = result.route.label + (result.usedBackup ? " (backup)" : "")
