@@ -11,7 +11,11 @@ struct SettingsView: View {
     @State private var pluginStore = PluginStoreState()
 
     private var enabledSelections: Set<ModelReadiness.Selection> {
-        Set(controller.settings.shortcuts.filter(\.enabled).flatMap(\.modelSelections))
+        var selections = Set(controller.settings.shortcuts.filter(\.enabled).flatMap(\.modelSelections))
+        if let starter = starterWorkflow, starter.primary == .apple {
+            selections.insert(.init(choice: .appleExtended, language: starter.language))
+        }
+        return selections
     }
     @State private var editor: DictationShortcut?
 
@@ -190,8 +194,22 @@ struct SettingsView: View {
                                 setupLabel: starterDownloadTitle(status))
         } else if !status.isReadyOffline {
             if case .unavailable = status {
-                Text("Apple Speech isn’t ready for \(workflow.languageLabel). Edit the workflow to choose another language or model.")
-                Button("Edit Workflow…") { editor = workflow }
+                let alternate = readiness.status(.init(choice: .appleExtended, language: workflow.language))
+                if workflow.primary == .apple && alternate == .checking {
+                    Text("Checking Apple Speech…").foregroundStyle(.secondary)
+                } else if workflow.primary == .apple && (alternate.canDownload || alternate.isReadyOffline || alternate.showsDownloadActivity) {
+                    Text("Apple Speech Standard isn’t available for \(workflow.languageLabel) on this Mac. You can use Extended Languages to stay offline.")
+                    Button("Use Extended Languages") {
+                        controller.update { settings in
+                            if let index = settings.shortcuts.firstIndex(where: { $0.id == workflow.id }) {
+                                settings.shortcuts[index].primary = .appleExtended
+                            }
+                        }
+                    }.accessibilityIdentifier("starter.extendedLanguages")
+                } else {
+                    Text("Apple Speech isn’t ready for \(workflow.languageLabel). Edit the workflow to choose another language or model.")
+                    Button("Edit Workflow…") { editor = workflow }
+                }
             } else {
                 Text("Checking Apple Speech…").foregroundStyle(.secondary)
             }

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Build from a committed revision. Never installs anything or publishes to GitHub.
 set -euo pipefail
-umask 077
+# The work directory is private, but the app must be readable by other Mac users.
+umask 022
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 [[ $# -eq 5 ]] || fail 'Usage: bash scripts/release-dmg.sh REVISION VERSION BUILD DEVELOPER_ID NOTARY_PROFILE'
@@ -90,6 +91,8 @@ hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dmg"
 mounted=1
 [[ $(readlink "$mount/Applications") == /Applications ]] || fail 'Applications link is missing or wrong.'
 installed="$mount/ExactWhisper.app"
+[[ $(stat -f '%OLp' "$installed/Contents/Info.plist") == 644 &&
+   $(stat -f '%OLp' "$installed/Contents/MacOS/ExactWhisper") == 755 ]] || fail 'The app is not readable and runnable for other users.'
 codesign --verify --deep --strict --verbose=2 "$installed"
 xcrun stapler validate "$installed"
 syspolicy_check distribution "$installed"

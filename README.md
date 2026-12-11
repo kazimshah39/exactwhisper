@@ -11,8 +11,10 @@ The first public app download is in preparation. Until it’s posted, you can [b
 ### Try your first dictation
 
 1. Open ExactWhisper and choose **Allow Microphone**. Paste at the cursor uses Accessibility and is optional. The default shortcut doesn’t need Input Monitoring.
-2. In **Workflows**, use **Set Up Apple Speech** if prompted. macOS may need to download the language files. You don’t need an account or a plugin.
+2. In **Workflows**, follow the Apple Speech setup if prompted. macOS may need to download language files. You don’t need an account or a plugin.
 3. Press **Option–Space**, say a short sentence, then press **Option–Space** again. Open **History** to see and copy what you said, even if paste at the cursor is off.
+
+For Ghostty and other terminals that ExactWhisper recognizes, use **Paste Last Dictation** or copy from History. Automatic paste stays off there because ExactWhisper can’t verify which pane is active.
 
 Closing Settings hides the Dock icon without stopping dictation. Reopen ExactWhisper from Applications or Spotlight to see Settings. Use **Quit ExactWhisper** to stop it.
 
