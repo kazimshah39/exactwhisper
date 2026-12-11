@@ -61,7 +61,6 @@ enum ModelStatus: Equatable, Sendable {
 struct ModelTransfer: Equatable, Sendable {
     let received: Int64
     let total: Int64
-    let secondsLeft: Int?
 
     var remaining: Int64 { max(0, total - received) }
     var fraction: Double { total > 0 ? min(1, Double(received) / Double(total)) : 0 }

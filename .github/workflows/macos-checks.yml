@@ -6,7 +6,7 @@ on:
       - 'ExactWhisper/**'
       - 'Tests/**'
       - 'Examples/**'
-      - 'PluginRegistry/plugins/**'
+      - 'PluginRegistry/**'
       - 'project.yml'
       - 'scripts/check-macos.sh'
       - '.github/workflows/macos-checks.yml'

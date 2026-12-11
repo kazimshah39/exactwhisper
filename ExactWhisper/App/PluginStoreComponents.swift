@@ -177,7 +177,7 @@ struct PluginPackageProgress: View {
             PluginTransferMeter(title: "Connecting to download the plugin…", name: "Plugin download progress", identifier: "plugin.package", tint: tint)
         case .downloading(let received, let total):
             PluginTransferMeter(title: "Downloading plugin…", name: "Plugin download progress", identifier: "plugin.package", tint: tint,
-                                transfer: .init(received: Int64(received), total: Int64(total), secondsLeft: nil))
+                                transfer: .init(received: Int64(received), total: Int64(total)))
         case .verifying:
             PluginTransferMeter(title: "Verifying plugin…", name: "Plugin verification", identifier: "plugin.package", tint: tint)
         }

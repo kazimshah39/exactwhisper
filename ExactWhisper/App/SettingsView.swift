@@ -85,9 +85,7 @@ struct SettingsView: View {
         }
         .task(id: settingsVisible && page == .workflows ? enabledSelections : []) {
             guard settingsVisible && page == .workflows else { return }
-            if settingsVisible && (page == .engines || page == .workflows) {
-                await readiness.watch(enabledSelections, controller: controller)
-            }
+            await readiness.watch(enabledSelections, controller: controller)
         }
     }
 

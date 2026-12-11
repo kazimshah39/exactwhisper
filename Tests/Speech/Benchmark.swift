@@ -66,15 +66,6 @@ import Speech
             print("Whisper: \(describe(await whisper.status(request("small", "does-not-exist", nil))))")
             return
         }
-        if mode == "prepare-whisper" {
-            let req = request("small", "does-not-exist", nil)
-            let before = await whisper.status(req)
-            let start = ContinuousClock.now
-            print("small before: \(describe(before))")
-            try await whisper.prepare(req, onStatus: reportDownload)
-            print("small after: \(describe(await whisper.status(req))) setup=\(elapsedMS(start)) ms")
-            return
-        }
         if mode == "check-status" {
             try await checkStatus(root: root)
             return
@@ -85,11 +76,11 @@ import Speech
             let req = request("small", "en", "en-US")
             let setup = await whisper.status(req)
             guard setup.isReadyOffline else {
-                throw EngineError("Whisper QA setup incomplete: \(describe(setup)). Run `bash Tests/Speech/run.sh prepare-whisper` first.")
+                throw EngineError("Whisper QA setup incomplete: \(describe(setup)). Copy the verified model into the QA folder as described in Tests/Speech/README.md.")
             }
             let noTool = await missing.status(req)
             try require(noTool == .unavailable(language: "en", reason: "Install the local Whisper tool first: brew install whisper.cpp"), "Whisper missing executable")
-            try require(await notPrepared.status(req) == .downloadRequired(language: "en", sizeInBytes: 487_601_967), "Whisper missing model")
+            try require(await notPrepared.status(req) == .unavailable(language: "en", reason: "No cached Whisper Small model was found."), "Whisper missing model")
             let unsupportedApple = request("speech", "tr", "tr-TR")
             if case let .unavailable(_, reason) = await LocalSpeech.status(unsupportedApple) {
                 do {
@@ -102,7 +93,7 @@ import Speech
             do {
                 _ = try await notPrepared.transcribe(req)
                 throw NSError(domain: "Expected EngineError", code: 1)
-            } catch let error as EngineError { try require(error.message.hasPrefix("Download"), "Whisper doesn’t download from transcribe") }
+            } catch let error as EngineError { try require(error.message == "A valid cached Whisper Small model is required.", "Whisper requires a verified cache") }
             for model in ["speech", "dictation", "small"] {
                 @Sendable func perform(_ req: EngineRequest) async throws -> String {
                     if model == "small" { return try await whisper.transcribe(req) }
@@ -174,6 +165,7 @@ import Speech
         case .checking: "Checking"
         case .configured: "Configured"
         case let .transferring(language, transfer): "Downloading (\(language)) \(transfer.received)/\(transfer.total) bytes"
+        case .retrying: "Retrying download…"
         case .verifying: "Verifying model…"
         case .cancelling: "Cancelling…"
         case let .readyOffline(language): "Ready offline (\(language))"
@@ -217,35 +209,16 @@ import Speech
         let whisper = WhisperSpeech.Installation(executable: executable, modelURL: savedModel)
         let unavailable = await missingTool.status(req)
         try require(unavailable == .unavailable(language: "tr", reason: "Install the local Whisper tool first: brew install whisper.cpp") && !unavailable.canDownload,
-                    "Whisper requires its CLI before offering a model download")
+                    "Whisper requires its CLI")
         let needed = await whisper.status(req)
-        try require(needed == .downloadRequired(language: "tr", sizeInBytes: 487_601_967) && needed.canDownload,
-                    "Missing Whisper model shows the download size without needing a recording")
-        let events = DownloadEvents()
-        let cancelled = Task {
-            try await whisper.prepare(req) { update in
-                await events.append(update)
-                await events.append(whisper.status(req))
-                withUnsafeCurrentTask { $0?.cancel() }
-            }
-        }
-        do {
-            try await cancelled.value
-            try require(false, "Whisper cancelled before transfer")
-        } catch is CancellationError {
-            let initial = ModelStatus.transferring(language: "tr", transfer: .init(received: 0, total: 487_601_967, secondsLeft: nil))
-            try require(await events.values == [initial, .downloading(language: "tr")],
-                        "Whisper exposes a pinned total at transfer start and does not report a fabricated time estimate")
-            try require(await whisper.status(req) == needed, "Whisper cancellation clears download activity")
-        }
+        try require(needed == .unavailable(language: "tr", reason: "No cached Whisper Small model was found.") && !needed.canDownload,
+                    "Missing Whisper model offers no download")
         try Data([0]).write(to: savedModel)
         let corrupt = await whisper.status(req)
-        try require(corrupt == .downloadFailed(language: "tr", reason: "The saved Whisper Small model failed its integrity check.") && corrupt.canDownload,
-                    "A corrupt Whisper model offers retry, not readiness")
-    }
-
-    private actor DownloadEvents {
-        private(set) var values: [ModelStatus] = []
-        func append(_ status: ModelStatus) { values.append(status) }
+        try require(corrupt == .unavailable(language: "tr", reason: "The saved Whisper Small model failed its integrity check.") && !corrupt.canDownload,
+                    "A corrupt Whisper model is unavailable")
+        try await whisper.removeDownload()
+        try require(await whisper.status(req) == needed && !FileManager.default.fileExists(atPath: savedModel.path),
+                    "Removing the cached model clears it without starting a download")
     }
 }

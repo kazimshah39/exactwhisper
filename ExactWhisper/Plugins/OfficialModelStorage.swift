@@ -159,12 +159,12 @@ actor OfficialModelStorage {
             let target = staging.appending(path: asset.path)
             try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             let source = Self.source(for: asset, model: model)
-            await onStatus?(.transferring(language: language, transfer: .init(received: received, total: total, secondsLeft: nil)))
+            await onStatus?(.transferring(language: language, transfer: .init(received: received, total: total)))
             try await ModelAssetTransfer.fetch(asset, from: source, to: target, received: received,
                                                total: total, language: language, onStatus: onStatus)
             try Task.checkCancellation()
             received += asset.bytes
-            await onStatus?(.transferring(language: language, transfer: .init(received: received, total: total, secondsLeft: nil)))
+            await onStatus?(.transferring(language: language, transfer: .init(received: received, total: total)))
             try Task.checkCancellation()
             await onStatus?(.verifying(language: language))
             guard try Self.hasDigest(target, asset: asset) else { throw EngineError("The model download failed its integrity check.") }
@@ -270,7 +270,7 @@ private final class ModelAssetTransfer: NSObject, URLSessionDownloadDelegate {
                 catch let error as URLError where attempt == 0 && [.timedOut, .networkConnectionLost, .cancelled].contains(error.code) {
                     try Task.checkCancellation()
                     // Partial bytes from a failed range will be redownloaded; only count the ranges already staged.
-                    await onStatus?(.retrying(language: language, transfer: .init(received: committed, total: total, secondsLeft: nil)))
+                    await onStatus?(.retrying(language: language, transfer: .init(received: committed, total: total)))
                 }
             }
             try appendFile(temporary, to: output)
@@ -329,7 +329,7 @@ private final class ModelAssetTransfer: NSObject, URLSessionDownloadDelegate {
             let current = state.withLock { $0.received }
             guard current > lastReceived, !Task.isCancelled else { continue }
             lastReceived = current
-            let transfer = ModelTransfer(received: received + current, total: total, secondsLeft: nil)
+            let transfer = ModelTransfer(received: received + current, total: total)
             await onStatus(.transferring(language: language, transfer: transfer))
         }
     }

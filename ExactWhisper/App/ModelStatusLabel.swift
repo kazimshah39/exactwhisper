@@ -55,9 +55,6 @@ struct ModelTransferDetails: View {
             meter(transfer.fraction)
             Text("\(bytes(transfer.received)) of \(bytes(transfer.total)) · \(bytes(transfer.remaining)) left")
                 .monospacedDigit().foregroundStyle(.secondary)
-            if let seconds = transfer.secondsLeft {
-                Text("About \(timeLeft(seconds)) left").foregroundStyle(.secondary)
-            }
         case let .downloading(_, fraction):
             if let fraction, fraction.isFinite { meter(min(1, max(0, fraction))) }
             else { ProgressView().controlSize(.small) }
@@ -78,14 +75,6 @@ struct ModelTransferDetails: View {
     private func bytes(_ value: Int64) -> String {
         if value == 0 { return "0 bytes" }
         return ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
-    }
-
-    private func timeLeft(_ seconds: Int) -> String {
-        let formatter = DateComponentsFormatter()
-        formatter.allowedUnits = seconds >= 3600 ? [.hour, .minute] : (seconds >= 60 ? [.minute, .second] : [.second])
-        formatter.unitsStyle = .abbreviated
-        formatter.maximumUnitCount = 2
-        return formatter.string(from: TimeInterval(seconds)) ?? "\(seconds) sec"
     }
 }
 

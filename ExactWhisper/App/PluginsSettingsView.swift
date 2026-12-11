@@ -410,7 +410,7 @@ struct PluginsSettingsView: View {
                             if installed.officialPlugin?.isLocal == true {
                                 card { OfficialModelSetup(controller: controller, connection: installed, readiness: readiness, tint: art.tint) }
                             } else if installed.officialPlugin == .compatible {
-                                card { OfficialConnectionsView(controller: controller, plugin: installed) }
+                                card { OfficialConnectionsView(controller: controller) }
                             } else {
                                 card {
                                     VStack(alignment: .leading, spacing: 8) {

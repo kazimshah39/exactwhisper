@@ -34,7 +34,7 @@ fixtures() (
 case "${1:-}" in
     build) build ;;
     fixtures) fixtures ;;
-    status|prepare-apple|prepare-whisper)
+    status|prepare-apple)
         "$qa/speech-qa" "$1" "$qa" ;;
     prepare-apple-one)
         "$qa/speech-qa" "$1" "$qa" "$2" "$3" ;;
@@ -53,5 +53,5 @@ case "${1:-}" in
                 done
             done
         fi ;;
-    *) printf 'Usage: bash %s {build|fixtures|status|prepare-apple|prepare-apple-one MODEL LOCALE|prepare-whisper|check-status|check|offline}\n' "$0" >&2; exit 2 ;;
+    *) printf 'Usage: bash %s {build|fixtures|status|prepare-apple|prepare-apple-one MODEL LOCALE|check-status|check|offline}\n' "$0" >&2; exit 2 ;;
 esac

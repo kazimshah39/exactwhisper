@@ -159,7 +159,6 @@ final class ModelReadiness {
                 failures[key] = .downloadFailed(language: state.language ?? language, reason: problem)
             }
             store(state == .unknown ? previous : state, selection: selection)
-            if selection.choice == .whisper, state.isReadyOffline { hasWhisperDownload = true }
         }
     }
 

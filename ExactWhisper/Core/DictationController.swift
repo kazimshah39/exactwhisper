@@ -458,11 +458,11 @@ final class DictationController {
                                              route: shortcut.primary, destination: connection.destination)
     }
 
-    func choices(excluding excluded: ModelChoice? = nil, retaining saved: ModelChoice? = nil) -> [ModelChoice] {
+    func choices(retaining saved: ModelChoice? = nil) -> [ModelChoice] {
         let hasConnector = compatiblePlugin != nil
         return engines.filter { $0.kind != .connector || hasConnector }
             .flatMap { engine in engine.models.map { ModelChoice(connectionID: engine.id, model: $0) } }
-            .filter { $0 != excluded && ($0 != .whisper || $0 == saved) }
+            .filter { $0 != .whisper || $0 == saved }
     }
 
     func prepare(_ choice: ModelChoice, language: String?, checksLanguage: Bool = true,
@@ -557,8 +557,8 @@ final class DictationController {
         catch { settingsMessage = "Couldn’t discard this recording." }
     }
 
-    func retry(_ take: RecoveryTake, using alternative: ModelChoice? = nil, permission: RemotePermission? = nil) {
-        retry(take, using: alternative, permission: permission, language: take.shortcut.language)
+    func retry(_ take: RecoveryTake) {
+        retry(take, using: nil, permission: nil, language: take.shortcut.language)
     }
 
     func retry(_ take: RecoveryTake, using alternative: ModelChoice?, permission: RemotePermission?, language: String?) {

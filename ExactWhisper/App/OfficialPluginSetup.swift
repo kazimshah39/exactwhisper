@@ -126,7 +126,6 @@ struct OfficialModelSetup: View {
 
 struct OfficialConnectionsView: View {
     let controller: DictationController
-    let plugin: EngineConnection
     @State private var sheet: Sheet?
 
     private enum Sheet: Identifiable {

@@ -31,7 +31,7 @@ The host writes one UTF-8 JSON line to stdin, ending in LF, then closes stdin. E
 
 `language` is omitted for automatic detection. `settings` is an object of non-secret string options saved for this connection; it is `{}` when none are set. Use at most 16 entries. Keys are 1–64 ASCII letters, digits, dots, hyphens, or underscores; values are up to 512 UTF-8 bytes without control characters. The encoded settings object is limited to 4 KiB. Do not put keys, passwords, or another audio destination in these settings; the sole audio destination must match the manifest.
 
-`audioPath` points to a temporary WAV owned by the host. Read it during this invocation only; do not modify it, persist a copy, or delete it. No transcript history, clipboard, insertion target, dictionary, or host credentials are passed. If a plugin needs its own credentials it must get them out of band; for a compatible service, prefer a built-in API connection instead.
+`audioPath` points to a temporary WAV owned by the host. Read it during this invocation only; do not modify it, persist a copy, or delete it. No transcript history, clipboard, insertion target, dictionary, or host credentials are passed. If a plugin needs its own credentials it must get them out of band; for a compatible service, use the OpenAI Compatible plugin instead.
 
 Return exactly one UTF-8 JSON line on stdout, ending in LF, then exit successfully:
 

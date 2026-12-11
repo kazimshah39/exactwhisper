@@ -14,12 +14,11 @@ bash Tests/Speech/run.sh prepare-apple-one speech fr-FR
 bash Tests/Speech/run.sh prepare-apple-one dictation en-US
 bash Tests/Speech/run.sh prepare-apple-one dictation fr-FR
 bash Tests/Speech/run.sh prepare-apple-one dictation tr-TR
-bash Tests/Speech/run.sh prepare-whisper
 bash Tests/Speech/run.sh check
 bash Tests/Speech/run.sh offline
 ```
 
-The Whisper prepare step downloads a 488 MB public model; the measured download and checksum took 12 minutes 45 seconds. For an offline test setup, copy a verified `ggml-small.bin` to `build/speech-qa/installed-ggml-small.bin` instead. Its SHA-256 is `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`. The QA runner also accepts a locally built `build/speech-qa/whisper-build/bin/whisper-cli`. The app uses only the standard Apple Silicon Homebrew installation at `/opt/homebrew/opt/whisper.cpp/bin/whisper-cli`; no shell, PATH search, QA executable, or app dependency is used. In the app, select **Whisper · Small (multilingual)** and use **Download / Prepare**. The app model is kept at `~/Library/Application Support/<bundle ID>/Models/Whisper/ggml-small.bin`. No audio is sent to the model host.
+Before `check` or `offline`, copy a verified [Whisper Small model](https://huggingface.co/ggerganov/whisper.cpp/blob/80da2d8bfee42b0e836fc3a9890373e5defc00a6/ggml-small.bin) (488 MB) to `build/speech-qa/installed-ggml-small.bin`. Its SHA-256 is `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`. The QA runner also accepts a locally built `build/speech-qa/whisper-build/bin/whisper-cli`. The app uses only the standard Apple Silicon Homebrew CLI at `/opt/homebrew/opt/whisper.cpp/bin/whisper-cli` and an existing verified cache at `~/Library/Application Support/<bundle ID>/Models/Whisper/ggml-small.bin`. The app does not download Whisper models.
 
 ## What was verified
 

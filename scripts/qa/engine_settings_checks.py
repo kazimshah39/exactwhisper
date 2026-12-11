@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Real Settings flow with signed QA app, fictional routes, and a disposable profile snapshot."""
-import hashlib
 import json
 import subprocess
 import sys
-import time
 
 import seed_settings as seed
 import session_checks as qa
@@ -136,79 +134,33 @@ def active_backup():
             server.wait(timeout=5)
 
 
-def enable_downloaded(model):
-    assert model.stat().st_size == 487601967
-    see('Enable workflow')
-    # SwiftUI exposes this toggle as a checkbox without a title; use its stable AX identifier.
-    press('workflow.enable')
-    see('Save Workflow')
-    press('Save Workflow')
-    qa.wait(lambda: settings()['shortcuts'][0]['enabled'], 'The downloaded model could not be enabled')
-
-
 def missing_model():
     qa.stop()
     model = qa.FILES / 'Models/Whisper/ggml-small.bin'
     held = model.with_suffix('.engines-qa-backup')
-    assert model.is_file() and not held.exists(), 'Expected an intact QA Whisper model to restore'
-    model.rename(held)
+    assert not held.exists(), 'Restore the previous QA cache before running this check'
+    had_model = model.is_file()
+    if had_model:
+        model.rename(held)
     try:
         saved = fixture()
         whisper = seed.choice('718EA428-8F3C-4A06-A00A-000000000002', 'small')
-        saved['shortcuts'][1]['primary'] = whisper  # Existing installed settings whose model later vanished.
+        saved['shortcuts'][1]['primary'] = whisper
         write_settings(saved)
         launch()
-        see('Download required')
-        press('Edit Apple QA')
-        see('Save Workflow')
-        press('workflow.advanced')
-        choose('workflow.backup', 'Whisper · Small (multilingual)')
-        see('Download required', 'Save Workflow')
-        choose('workflow.primary', 'Whisper · Small (multilingual)')
-        see('Download required', 'Save Disabled')
-        assert not model.exists() and 'Save Workflow' not in tree()
+        press('settings.section.workflows')
+        see('The old Whisper model is unavailable.')
+        press('Edit Fixed QA')
+        editor = see('Whisper · Small (multilingual)', 'The old Whisper model is unavailable.', 'Save Disabled')
+        assert 'model.download.small' not in editor and 'Retry Download' not in editor
         press('Save Disabled')
-        qa.wait(lambda: not settings()['shortcuts'][0]['enabled'], 'The workflow was not saved disabled')
-        assert settings()['shortcuts'][0]['primary'] == whisper
-        press('Edit Apple QA')
-        see('Download required', 'Enable workflow')
-        assert not model.exists()  # Selection and editing must never start a download.
-        print('Saved workflow warnings, missing primary and backup, explicit download action, and Save Disabled passed.')
-        if '--failure' in sys.argv:
-            qa.stop()
-            with subprocess.Popen(['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(deny network*)',
-                                   str(qa.APP / 'Contents/MacOS' / qa.APP.stem)]) as isolated:
-                try:
-                    wait_for_launch()
-                    press('Edit Apple QA')
-                    see('Download required')
-                    press('Download')
-                    see('Download failed', 'Retry Download', 'Couldn’t download or save Whisper Small')
-                    time.sleep(3.2)
-                    see('Retry Download')
-                    press('Retry Download')
-                    see('Download failed', 'Retry Download')
-                    assert not model.exists()
-                    print('A network-denied download showed a persistent reason and a working retry action.')
-                finally:
-                    qa.stop()
-        if '--download' in sys.argv:
-            if '--failure' in sys.argv:
-                launch()
-                press('Edit Apple QA')
-                see('Download required')
-            press('Download')
-            see('Downloading')
-            qa.wait(lambda: model.is_file() and 'Ready offline' in tree(), 'Whisper download did not reach Ready offline', 935)
-            with model.open('rb') as stream:
-                assert hashlib.file_digest(stream, 'sha256').hexdigest() == '1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b'
-            print('Explicit Whisper download reached Ready offline with a verified checksum.')
-            enable_downloaded(model)
-            print('Enabled the saved workflow from the same editor after download.')
+        qa.wait(lambda: not settings()['shortcuts'][1]['enabled'], 'The workflow was not saved disabled')
+        assert settings()['shortcuts'][1]['primary'] == whisper and not model.exists()
+        print('Missing cached Whisper remains visible on its saved workflow, with no download action.')
     finally:
         qa.stop()
-        model.unlink(missing_ok=True)
-        held.rename(model)
+        if had_model:
+            held.rename(model)
 
 
 if __name__ == '__main__':
@@ -221,15 +173,6 @@ if __name__ == '__main__':
             active_backup()
         elif '--assignments-only' in sys.argv:
             assignments_and_current()
-        elif '--enable-ready-only' in sys.argv:
-            saved = fixture()
-            saved['shortcuts'][0]['enabled'] = False
-            saved['shortcuts'][0]['primary'] = seed.choice('718EA428-8F3C-4A06-A00A-000000000002', 'small')
-            write_settings(saved)
-            launch()
-            press('Edit Apple QA')
-            enable_downloaded(qa.FILES / 'Models/Whisper/ggml-small.bin')
-            print('The verified Whisper model can be enabled from a saved disabled workflow.')
         else:
             assignments_and_current()
             missing_model()

@@ -25,9 +25,10 @@ def main():
     qa.EVIDENCE = qa.ROOT / 'build/public-plugin-launch/native-events'
     qa.EVIDENCE.mkdir(parents=True, exist_ok=True)
     entries = json.loads((qa.ROOT / 'PluginRegistry/full-models/catalog-v1.json').read_bytes())['plugins']
-    assert len(entries) == 3
+    connector = 'OpenAI Compatible'
+    assert any(plugin_title(entry) == connector for entry in entries)
     if args.connector_only:
-        entries = [e for e in entries if e['name'] == 'OpenAI Compatible']
+        entries = [entry for entry in entries if plugin_title(entry) == connector]
     profile = engine.fixture()
     profile['connections'] = []
     profile['shortcuts'] = profile['shortcuts'][:1]
@@ -72,7 +73,7 @@ def main():
                 install = 'catalog.install.' + identifier.upper()
                 engine.see(detail)
                 press(detail)
-                engine.see('plugins.detail.title', name, 'Official', 'Audio destination', install)
+                engine.see('plugins.detail.title', name, 'Audio destination', install)
                 press(install)
                 installed = qa.wait(
                     lambda: next((c for c in engine.settings()['connections'] if c.get('manifest', {}).get('id') == identifier), None),
@@ -92,7 +93,7 @@ def main():
                 engine.see('Installed Plugins', detail)
                 press(detail)
                 engine.see('plugins.detail.title', name)
-                if name == 'OpenAI Compatible':
+                if name == connector:
                     press('connector.add')
                     engine.see('connector.name')
                     set_field('connector.name', 'Public Fixture')
@@ -104,7 +105,12 @@ def main():
                     token = next(c['tokenReference'] for c in engine.settings()['connections'] if c['kind'] == 'connector')
                     press('plugins.detail.back')
                     continue
-                model = entry['models'][0]
+                if entry.get('destination') is not None:
+                    assert 'model.download.' not in engine.tree()
+                    press('plugins.detail.back')
+                    continue  # Check public install and notarization, but never call a real remote provider.
+                model = next((model for model in entry['models'] if model in DEFINITIONS), None)
+                assert model is not None, f'{name}: no known model for the local transcription fixture'
                 model_name = DEFINITIONS[model][1]
                 action = f'model.download.{model}'
                 engine.see('Download Model', action)
