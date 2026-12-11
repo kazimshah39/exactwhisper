@@ -199,6 +199,10 @@ Most entries below are historical and describe the indicated build only. Native 
 - In signed native QA with networking denied, manual import reviewed the executable and exact destination, showed the reused local icon beside the name, and granted no audio permission. An unapproved take went to Recovery instead of transcribing. After approving the exact workflow destination in Settings, the same adapter code with an in-process HTTP fixture recognized a scripted take and inserted the fixture text into TextEdit. Evidence: `build/qa/codex-dictation/`. Real account transcription, provider retention, and backend availability were not tested.
 - Signed Release built with and without optional local artwork. Updated the daily app with the local artwork, verified it opened, and compared unchanged profile checksums. A rollback archive was saved. The adapter was not imported into the daily profile and the public feed was not changed.
 
+## Codex sign-in setup
+
+- `Tests/Plugins/run.sh` exercised local detection with fictional credentials: missing and incompatible files, a valid custom folder, invalid paths, oversized files, and symlinks. The standalone adapter’s local check and fixture transport passed. Signed arm64 builds compiled. Native UI verification was blocked because the isolated Tart guest did not respond to SSH; the host desktop was not used. No real ChatGPT request or audio upload was made.
+
 ## Plugin icons and quiet recording stops
 
 - The Codex listing in Discover now uses the same artwork and Experimental label as Installed. The catalog checks confirmed the identity before and after installation, and the signed arm64 build includes the optional local Codex artwork. No desktop UI check was run.

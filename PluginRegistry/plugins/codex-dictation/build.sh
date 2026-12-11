@@ -11,8 +11,8 @@ if [[ -e "$out/codex-dictation" || -e "$out/manifest.json" ]]; then
   exit 1
 fi
 xcrun swiftc -target arm64-apple-macos26.0 -swift-version 6 -warnings-as-errors -O \
-  "$root/ExactWhisper/Plugins/SpeechRouteSupport.swift" "$here/CodexDictation.swift" \
-  "$here/PluginRequest.swift" "$here/Entry.swift" -o "$out/codex-dictation"
+  "$root/ExactWhisper/Plugins/SpeechRouteSupport.swift" "$root/ExactWhisper/Plugins/CodexSignIn.swift" \
+  "$here/CodexDictation.swift" "$here/PluginRequest.swift" "$here/Entry.swift" -o "$out/codex-dictation"
 # Local-only executable; it is not a catalog package or notarized release.
 codesign --force --sign - "$out/codex-dictation"
 codesign --verify --strict "$out/codex-dictation"

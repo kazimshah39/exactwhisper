@@ -47,12 +47,12 @@ struct Checks {
 
     private static func verify() throws {
         let valid = #"{"auth_mode":"chatgpt","tokens":{"access_token":"fictional-qa-token","account_id":"fictional-qa-account","refresh_token":"unused"}}"#
-        let credentials = try CodexDictation.Credentials.parse(Data(valid.utf8))
+        let credentials = try CodexSignIn.parse(Data(valid.utf8))
         for invalid in [valid.replacingOccurrences(of: "chatgpt", with: "apikey"),
                         valid.replacingOccurrences(of: "fictional-qa-token", with: "escape\\r\\nheader"),
                         valid.replacingOccurrences(of: "fictional-qa-account", with: "escape\\r\\nheader"),
                         #"{"tokens":{"access_token":"fictional-qa-token"}}"#, "{}"] {
-            precondition((try? CodexDictation.Credentials.parse(Data(invalid.utf8))) == nil)
+            precondition((try? CodexSignIn.parse(Data(invalid.utf8))) == nil)
         }
         let wav = Data([82, 73, 70, 70, 0, 255, 10])
         let languages: [(String?, String?)] = [(nil, nil), ("auto", nil), ("en-US", "en"), ("fr-FR", "fr"), ("TR_tr", "tr")]

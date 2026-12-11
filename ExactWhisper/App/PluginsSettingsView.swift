@@ -420,16 +420,12 @@ struct PluginsSettingsView: View {
                                 card { OfficialModelSetup(controller: controller, connection: installed, readiness: readiness, tint: art.tint) }
                             } else if installed.officialPlugin == .compatible {
                                 card { OfficialConnectionsView(controller: controller) }
+                            } else if art.experimentalCodex {
+                                card { CodexSignInSetup(controller: controller, connection: installed) }
                             } else {
                                 card {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        if art.experimentalCodex {
-                                            Text("Uses your file-backed Codex sign-in. The unofficial endpoint can stop working without notice. Approve ChatGPT as the audio destination in each workflow before recording. No local model is needed.")
-                                                .font(.callout)
-                                        }
-                                        Button("Plugin Settings…", systemImage: "slider.horizontal.3") { sheet = .settings(installed) }
-                                            .accessibilityLabel("Settings for \(installed.displayName)")
-                                    }
+                                    Button("Plugin Settings…", systemImage: "slider.horizontal.3") { sheet = .settings(installed) }
+                                        .accessibilityLabel("Settings for \(installed.displayName)")
                                 }
                             }
                         } else if let entry {
@@ -514,7 +510,13 @@ struct PluginsSettingsView: View {
             }
             if let entry {
                 fact("Compatibility", "macOS \(entry.minimumMacOS) or later · Apple Silicon")
-                Text(entry.requirements).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if installed == nil || !ExperimentalCodexPlugin.matches(installed?.manifest) {
+                    Text(entry.requirements).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if ExperimentalCodexPlugin.matches(installed?.manifest) {
+                Text("This experimental plugin uses an unofficial ChatGPT endpoint that may stop working.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
     }

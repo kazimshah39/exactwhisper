@@ -5,7 +5,7 @@ struct Entry {
     static func main() async {
         if CommandLine.arguments.dropFirst() == ["--check-sign-in"] {
             do {
-                _ = try CodexDictation.Credentials.read(directory: ProcessInfo.processInfo.environment["CODEX_HOME"])
+                _ = try CodexSignIn.read(folder: ProcessInfo.processInfo.environment["CODEX_HOME"])
                 print("Found a file-backed Codex sign-in. No server request made.")
             } catch {
                 print("No usable file-backed ChatGPT sign-in. Run codex login with file-backed storage.")

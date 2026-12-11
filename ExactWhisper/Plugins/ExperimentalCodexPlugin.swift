@@ -20,7 +20,7 @@ enum ExperimentalCodexPlugin {
         case "access_denied": "ChatGPT did not allow dictation for this account."
         case "rate_limited": "ChatGPT is limiting dictation requests. Try again later."
         case "audio_too_large": "This recording is too large for Codex Dictation. Try a shorter one."
-        case "invalid_configuration": "Check the Codex Dictation plugin settings."
+        case "invalid_configuration": "Check the sign-in folder in Plugins → Installed → Codex Dictation."
         default: nil
         }
     }

@@ -13,70 +13,21 @@ enum CodexDictation {
         case sign_in_rejected, access_denied, rate_limited, service_failed, invalid_response
     }
 
-    struct Credentials {
-        let accessToken: String
-        let accountID: String?
-
-        static func read(directory: String? = nil) throws -> Self {
-            let home = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".codex", directoryHint: .isDirectory)
-            guard directory.map({ $0.hasPrefix("/") && !$0.utf8.contains(0) }) ?? true else {
-                throw Failure.invalid_configuration
-            }
-            let folder = directory.map { URL(filePath: $0, directoryHint: .isDirectory) } ?? home
-            let auth = folder.appending(path: "auth.json", directoryHint: .notDirectory)
-            do {
-                return try readFile(auth, limit: 512 * 1024) { try parse($0) }
-            } catch {
-                throw Failure.sign_in_required
-            }
-        }
-
-        static func parse(_ data: Data) throws -> Self {
-            // Require the explicit file-backed mode. Never decode refresh tokens or API keys.
-            struct Store: Decodable {
-                struct Tokens: Decodable {
-                    let access_token: String
-                    let account_id: String?
-                }
-                let auth_mode: String
-                let tokens: Tokens
-            }
-            guard let file = try? JSONDecoder().decode(Store.self, from: data), file.auth_mode == "chatgpt",
-                  isHeaderValue(file.tokens.access_token, limit: 16_384),
-                  file.tokens.account_id.map({ isHeaderValue($0, limit: 256) }) ?? true else {
-                throw Failure.sign_in_required
-            }
-            return Self(accessToken: file.tokens.access_token, accountID: file.tokens.account_id)
-        }
-
-        private static func isHeaderValue(_ value: String, limit: Int) -> Bool {
-            (1...limit).contains(value.utf8.count) && value.utf8.allSatisfy { (33...126).contains($0) }
-        }
-    }
-
     static func audio(at path: String) throws -> Data {
         let url = URL(filePath: path, directoryHint: .notDirectory)
         do {
-            return try readFile(url, limit: audioLimit) { audio in
-                guard audio.count >= 44, audio.prefix(4).elementsEqual("RIFF".utf8),
+            return try SpeechRouteSupport.withRegularFile(at: url, unreadable: .unreadableWAV) { file, size in
+                guard size <= audioLimit else { throw Failure.audio_too_large }
+                guard let audio = try file.read(upToCount: audioLimit + 1), audio.count == size,
+                      audio.count >= 44, audio.prefix(4).elementsEqual("RIFF".utf8),
                       audio[8..<12].elementsEqual("WAVE".utf8) else { throw Failure.invalid_audio }
                 return audio
             }
-        } catch SpeechRouteError.audioTooLarge { throw Failure.audio_too_large }
+        } catch Failure.audio_too_large { throw Failure.audio_too_large }
         catch { throw Failure.invalid_audio }
     }
 
-    private static func readFile<T>(_ url: URL, limit: Int, decode: (Data) throws -> T) throws -> T {
-        try SpeechRouteSupport.withRegularFile(at: url, unreadable: .unreadableWAV) { file, size in
-            guard size <= limit else { throw SpeechRouteError.audioTooLarge }
-            guard let data = try file.read(upToCount: limit + 1), data.count == size else {
-                throw SpeechRouteError.unreadableWAV
-            }
-            return try decode(data)
-        }
-    }
-
-    static func request(audio: Data, credentials: Credentials, language: String?) throws -> URLRequest {
+    static func request(audio: Data, credentials: CodexSignIn, language: String?) throws -> URLRequest {
         let hint: String?
         do { hint = try SpeechRouteSupport.languageTag(language)?.split(separator: "-").first?.lowercased() }
         catch { throw Failure.invalid_request }
@@ -109,7 +60,7 @@ enum CodexDictation {
         }
     }
 
-    static func transcript(_ data: Data, credentials: Credentials) throws -> String {
+    static func transcript(_ data: Data, credentials: CodexSignIn) throws -> String {
         struct Result: Decodable { let text: String }
         guard data.count <= responseLimit, let result = try? JSONDecoder().decode(Result.self, from: data),
               !result.text.contains(credentials.accessToken),
@@ -127,7 +78,7 @@ enum CodexDictation {
         return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
     }
 
-    static func transcribe(audio: Data, credentials: Credentials, language: String?, session: URLSession) async throws -> String {
+    static func transcribe(audio: Data, credentials: CodexSignIn, language: String?, session: URLSession) async throws -> String {
         let request = try request(audio: audio, credentials: credentials, language: language)
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse, http.url == endpoint else { throw Failure.invalid_response }

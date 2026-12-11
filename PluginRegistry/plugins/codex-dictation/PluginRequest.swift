@@ -15,16 +15,20 @@ enum PluginRequest {
         var error: String? = nil
     }
 
-    static func run(transcribe: @Sendable (Data, CodexDictation.Credentials, String?) async throws -> String) async {
+    static func run(transcribe: @Sendable (Data, CodexSignIn, String?) async throws -> String) async {
         let output: Output
         do {
             let input = try readRequest()
-            guard input.settings.keys.allSatisfy({ $0 == "codexHome" }) else {
+            guard input.settings.keys.allSatisfy({ $0 == CodexSignIn.folderKey }) else {
                 throw CodexDictation.Failure.invalid_configuration
             }
-            let credentials = try CodexDictation.Credentials.read(directory: input.settings["codexHome"])
+            let credentials = try CodexSignIn.read(folder: input.settings[CodexSignIn.folderKey])
             let audio = try CodexDictation.audio(at: input.audioPath)
             output = Output(text: try await transcribe(audio, credentials, input.language))
+        } catch CodexSignIn.Failure.invalidFolder {
+            output = Output(error: CodexDictation.Failure.invalid_configuration.rawValue)
+        } catch CodexSignIn.Failure.notFound {
+            output = Output(error: CodexDictation.Failure.sign_in_required.rawValue)
         } catch let error as CodexDictation.Failure {
             output = Output(error: error.rawValue)
         } catch {

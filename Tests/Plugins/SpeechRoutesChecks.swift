@@ -15,10 +15,32 @@ struct SpeechRoutesChecks {
         let audio = workspace.appending(path: "known take.wav")
         try initializedWAV().write(to: audio)
         try await plugins(root: root, workspace: workspace, audio: audio)
+        try codexSignIn(workspace: workspace)
         try await officialModels(root: root, workspace: workspace, audio: audio)
         try await api(fixture: fixtureURL, audio: audio)
         try require(try Data(contentsOf: audio) == initializedWAV(), "recording belongs to the caller")
         print("Speech plugin and compatible HTTP checks passed.")
+    }
+
+    private static func codexSignIn(workspace: URL) throws {
+        let folder = workspace.appending(path: "Codex test home", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let auth = folder.appending(path: "auth.json")
+        try require(!CodexSignIn.isAvailable(folder: folder.path), "no sign-in file")
+        try Data(#"{"auth_mode":"apikey"}"#.utf8).write(to: auth)
+        try require(!CodexSignIn.isAvailable(folder: folder.path), "API-key sign-in is not compatible")
+        let signIn = Data(#"{"auth_mode":"chatgpt","tokens":{"access_token":"fixture-token"}}"#.utf8)
+        try signIn.write(to: auth)
+        try require(CodexSignIn.isAvailable(folder: folder.path), "file-backed ChatGPT sign-in found in the selected folder")
+        try require(!CodexSignIn.isAvailable(folder: auth.path), "select a folder, not the sign-in file")
+        try require(!CodexSignIn.isAvailable(folder: "relative"), "an invalid path does not fall back")
+        try Data(count: 512 * 1024 + 1).write(to: auth)
+        try require(!CodexSignIn.isAvailable(folder: folder.path), "oversized file is not read")
+        try FileManager.default.removeItem(at: auth)
+        let other = workspace.appending(path: "other-auth.json")
+        try signIn.write(to: other)
+        try FileManager.default.createSymbolicLink(at: auth, withDestinationURL: other)
+        try require(!CodexSignIn.isAvailable(folder: folder.path), "sign-in symlinks are not followed")
     }
 
     private static func plugins(root: URL, workspace: URL, audio: URL) async throws {

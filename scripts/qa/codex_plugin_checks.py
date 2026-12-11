@@ -54,8 +54,27 @@ def main():
         assert all(term in review for term in ('Experimental', manifest['destination'], 'Installing it does not')), review
         (out / 'trust.ax.txt').write_text(review)
         qa.tool('perform', qa.ID, 'plugins.confirmInstall')
-        detail = qa.wait(lambda: (tree if 'plugins.detail.title' in (tree := ui.dump()) else ''), 'No detail page')
-        assert all(term in detail for term in ('Codex Dictation', 'Experimental', 'file-backed Codex sign-in')), detail
+        detail = qa.wait(lambda: (tree if 'codex.signIn.missing' in (tree := ui.dump()) else ''), 'Expected no default sign-in')
+        assert all(term in detail for term in ('Codex Dictation', 'Experimental', 'View Sign-In Steps', 'codex.signIn.chooseFolder')), detail
+        assert not any(term in detail for term in ('Plugin Settings', 'More Options', 'Set Up Workflow', 'codex.signIn.useDefault')), detail
+
+        def select_home():
+            qa.tool('perform', qa.ID, 'codex.signIn.chooseFolder')
+            qa.wait(lambda: 'AXSheet' in ui.dump(), 'Folder picker did not appear')
+            qa.tool('key', 5, 1179648)  # ⇧⌘G
+            qa.wait(lambda: 'PathTextField' in ui.dump(), 'Go to Folder did not open')
+            qa.tool('set', qa.ID, 'PathTextField', home)
+            qa.tool('key', 36, 0, 215)
+            qa.wait(lambda: 'PathTextField' not in ui.dump(), 'Go to Folder did not close')
+            qa.tool('key', 36, 0, 165)
+            return qa.wait(lambda: (tree if 'codex.signIn.found' in (tree := ui.dump()) else ''), 'Custom sign-in was not found')
+
+        select_home()
+        qa.tool('perform', qa.ID, 'codex.signIn.useDefault')
+        qa.wait(lambda: 'codex.signIn.missing' in ui.dump(), 'Reset did not use the default folder')
+        detail = select_home()
+        assert all(term in detail for term in ('Codex sign-in found', 'codex.signIn.chooseFolder', 'codex.signIn.useDefault')), detail
+        assert not any(term in detail for term in ('Set Up Workflow', 'More Options', 'View Sign-In Steps')), detail
         (out / 'detail.ax.txt').write_text(detail)
         pid = qa.running().split()[0]
         windows = subprocess.check_output([qa.QA / 'indicator-evidence/windows', pid], text=True)
@@ -63,10 +82,11 @@ def main():
         subprocess.run(['/usr/sbin/screencapture', '-x', '-o', '-l', window_id, out / 'detail.png'], check=True)
         saved = json.loads(ui.SETTINGS.read_bytes())
         plugin, = saved['connections']
+        assert plugin['pluginSettings'] == {'codexHome': str(home)}
         assert not any(item.get('primaryPermission') or item.get('backupPermission') for item in saved['shortcuts'])
+        print('Codex setup found the selected sign-in and reset to default without approving uploads.', flush=True)
         qa.stop()
         process.wait(timeout=6)
-        plugin['pluginSettings'] = {'codexHome': str(home)}
         route = {'connectionID': plugin['id'], 'model': manifest['models'][0]}
         workflow = saved['shortcuts'][1]
         workflow.update(primary=route, primaryPermission=None)
