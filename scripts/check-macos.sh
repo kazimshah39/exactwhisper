@@ -23,10 +23,15 @@ case ${1:-checks} in
         "$work/dictation-history"
         ;;
     build)
+        # Reuse the build cache, but do not leave a second launchable ExactWhisper.app.
+        products=$(mktemp -d "${TMPDIR:-/tmp}/exactwhisper-build-check.XXXXXXXX")
+        trap 'rm -rf "$products"' EXIT
+        trap 'exit 1' HUP INT TERM
         xcodegen generate
-        exec nice -n 10 xcodebuild -quiet -project ExactWhisper.xcodeproj -scheme ExactWhisper \
+        nice -n 10 xcodebuild -quiet -project ExactWhisper.xcodeproj -scheme ExactWhisper \
             -configuration Debug -destination 'platform=macOS,arch=arm64' \
-            -derivedDataPath build/Headless -jobs 2 CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath build/Headless -jobs 2 \
+            CONFIGURATION_BUILD_DIR="$products" CODE_SIGNING_ALLOWED=NO build
         ;;
     *) echo 'Usage: scripts/check-macos.sh [checks|build]' >&2; exit 2 ;;
 esac

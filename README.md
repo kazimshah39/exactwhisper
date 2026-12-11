@@ -34,14 +34,10 @@ Closing Settings hides the Dock icon without stopping dictation. Reopen ExactWhi
 Developers need Xcode 26 and XcodeGen in addition to the Mac requirements above. No model downloads or third-party Swift packages are needed to build.
 
 ```sh
-xcodegen generate
-xcodebuild -project ExactWhisper.xcodeproj -scheme ExactWhisper \
-  -configuration Debug -destination 'platform=macOS,arch=arm64' \
-  -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Debug/ExactWhisper.app
+bash scripts/check-macos.sh build
 ```
 
-See the [app release guide](docs/app-release.md) for making a signed installer.
+This checks that the app builds without leaving a launchable copy. Keep `/Applications/ExactWhisper.app` as the only daily copy. See the [macOS testing guide](docs/macos-testing.md) for isolated QA and the [release guide](docs/app-release.md) for making a signed installer.
 
 ## Speech plugins
 
