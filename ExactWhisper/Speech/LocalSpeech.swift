@@ -18,6 +18,39 @@ enum LocalSpeech {
         }
     }
 
+    static func supportedLanguageTags(model identifier: String) async -> [String] {
+        let locales: [Locale]
+        switch Model(rawValue: identifier) {
+        case .speech where SpeechTranscriber.isAvailable: locales = await SpeechTranscriber.supportedLocales
+        case .dictation: locales = await DictationTranscriber.supportedLocales
+        default: return []
+        }
+        return Array(Set(locales.map { $0.identifier(.bcp47) })).sorted()
+    }
+
+    /// Used for a Recovery default, where there isn’t a recording language yet.
+    static func anyReadyLanguageStatus(model identifier: String) async -> ModelStatus {
+        let locales: [Locale]
+        guard let model = Model(rawValue: identifier) else {
+            return .unavailable(language: nil, reason: "This Apple Speech model isn’t available on this Mac.")
+        }
+        switch model {
+        case .speech where SpeechTranscriber.isAvailable: locales = await SpeechTranscriber.installedLocales
+        case .dictation: locales = await DictationTranscriber.installedLocales
+        default: return .unavailable(language: nil, reason: "This Apple Speech model isn’t available on this Mac.")
+        }
+        // installedLocales is a candidate list, not a readiness guarantee for
+        // the transcription preset. Check the same module that a retry will run.
+        for locale in locales {
+            if Task.isCancelled { return .unknown }
+            guard let selected = try? await selection(for: model, locale: locale) else { continue }
+            if await AssetInventory.status(forModules: [selected.module]) == .installed {
+                return .readyOffline(language: selected.locale.identifier(.bcp47))
+            }
+        }
+        return Task.isCancelled ? .unknown : .downloadRequired(language: "No ready languages")
+    }
+
     static func reservedLanguageTags() async -> Set<String> {
         Set(await AssetInventory.reservedLocales.map { $0.identifier(.bcp47) })
     }

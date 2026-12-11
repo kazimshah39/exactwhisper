@@ -52,7 +52,7 @@ enum LegacyIdentity {
 }
 
 enum RouteKind: String, Codable, Sendable {
-    case apple, whisper, plugin, api, connector
+    case apple, plugin, api, connector
 }
 
 struct EngineConnection: Identifiable, Codable, Equatable, Sendable {
@@ -76,20 +76,18 @@ struct EngineConnection: Identifiable, Codable, Equatable, Sendable {
     var displayName: String { officialPlugin?.displayName ?? name }
 
     static let apple = Self(id: UUID(uuidString: "718EA428-8F3C-4A06-A00A-000000000001")!, name: "Apple Speech", kind: .apple)
-    static let whisper = Self(id: UUID(uuidString: "718EA428-8F3C-4A06-A00A-000000000002")!, name: "Whisper", kind: .whisper)
 
     var destination: String? {
         switch kind {
         case .api, .connector: endpoint
         case .plugin: manifest?.destination
-        case .apple, .whisper: nil
+        case .apple: nil
         }
     }
 
     var models: [String] {
         switch kind {
         case .apple: ["speech", "dictation"]
-        case .whisper: ["small"]
         case .plugin: officialPlugin == .compatible ? [] : (manifest?.models ?? [])
         case .api: configuredModel.map { [$0] } ?? []
         case .connector: connectorModels ?? []
@@ -100,7 +98,6 @@ struct EngineConnection: Identifiable, Codable, Equatable, Sendable {
         switch (kind, model) {
         case (.apple, "speech"): "Standard"
         case (.apple, "dictation"): "Extended Languages"
-        case (.whisper, "small"): "Small (multilingual)"
         case (.plugin, "codex-dictation") where ExperimentalCodexPlugin.matches(manifest): "ChatGPT (experimental)"
         case (.plugin, _): officialPlugin?.localModel(model)?.displayName ?? model
         default: model
@@ -108,7 +105,6 @@ struct EngineConnection: Identifiable, Codable, Equatable, Sendable {
     }
 
     func label(_ model: String) -> String { "\(displayName) · \(modelName(model))" }
-    var isLocalModel: Bool { kind == .apple || kind == .whisper }
 }
 
 struct ModelChoice: Codable, Equatable, Hashable, Sendable {
@@ -117,7 +113,6 @@ struct ModelChoice: Codable, Equatable, Hashable, Sendable {
 
     static let apple = Self(connectionID: EngineConnection.apple.id, model: "speech")
     static let appleExtended = Self(connectionID: EngineConnection.apple.id, model: "dictation")
-    static let whisper = Self(connectionID: EngineConnection.whisper.id, model: "small")
 }
 
 struct RemotePermission: Codable, Equatable, Sendable {
@@ -132,6 +127,14 @@ struct RemotePermission: Codable, Equatable, Sendable {
     static func permitsRetry(_ saved: Self?, current: Self?, route: ModelChoice, destination: String?) -> Bool {
         guard let destination else { return true }
         return saved == current && permits(saved, route: route, destination: destination)
+    }
+
+    static func recoveryPermission(for choice: ModelChoice, destination: String?, original: DictationShortcut,
+                                   current: DictationShortcut?) -> Self? {
+        guard choice == original.primary, let current, current.id == original.id, current.primary == choice,
+              permitsRetry(original.primaryPermission, current: current.primaryPermission,
+                           route: choice, destination: destination) else { return nil }
+        return original.primaryPermission
     }
 }
 
@@ -169,10 +172,47 @@ struct DictationShortcut: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+struct RecoveryPreferences: Codable, Equatable, Sendable {
+    enum Retention: Int, Codable, CaseIterable, Identifiable, Sendable {
+        case hour = 1, day = 24, threeDays = 72, week = 168, month = 720, untilDiscarded = 0
+
+        var id: Self { self }
+        var label: String {
+            switch self {
+            case .hour: "1 hour"
+            case .day: "24 hours"
+            case .untilDiscarded: "Until discarded"
+            default: "\(rawValue / 24) days"
+            }
+        }
+        func expiration(of date: Date) -> Date? {
+            self == .untilDiscarded ? nil : date.addingTimeInterval(Double(rawValue) * 3600)
+        }
+    }
+
+    enum WhenFull: String, Codable, CaseIterable, Identifiable, Sendable {
+        case keepExisting, replaceOldest
+
+        var id: Self { self }
+        var label: String { self == .keepExisting ? "Keep existing recordings" : "Replace the oldest" }
+    }
+
+    static let allowedLimits = 1...100
+    var maximumRecordings = 20
+    var retention: Retention = .day
+    var whenFull: WhenFull = .keepExisting
+    var retryEngine: ModelChoice?
+
+    var countLimit: Int { min(max(maximumRecordings, Self.allowedLimits.lowerBound), Self.allowedLimits.upperBound) }
+
+    func preferredEngine(original: ModelChoice) -> ModelChoice { retryEngine ?? original }
+}
+
 struct AppSettings: Codable, Equatable, Sendable {
     var shortcuts: [DictationShortcut] = [.initial]
     var connections: [EngineConnection] = []
     var pasteLastKey: ShortcutKey? = nil
+    var recoveryPreferences: RecoveryPreferences? = nil
     var dictionary = DictionaryLibrary()
     // Existing profiles without this preference use the default.
     var escapeCancelsDictation: Bool? = nil

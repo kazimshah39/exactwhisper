@@ -19,7 +19,6 @@ import session_checks as qa
 from settings_helpers import plugin_title
 
 OUT = qa.QA / 'official-catalog'
-WHISPER = {'connectionID': '718EA428-8F3C-4A06-A00A-000000000002', 'model': 'small'}
 DEFINITIONS = {
     'parakeet-tdt-0.6b-v3': ('parakeet/model-files.json', 'TDT v3'),
     'cohere-transcribe-2-nano-q8_0': ('cohere-local/cohere-model-files.json', 'Transcribe 2 Nano'),
@@ -102,8 +101,8 @@ def main():
 
     saved = engine.fixture()
     saved['connections'] = []
-    saved['shortcuts'] = [saved['shortcuts'][0], dict(saved['shortcuts'][1], primary=WHISPER, enabled=True)]
-    saved['shortcuts'][1].pop('primaryPermission', None)
+    saved['shortcuts'][1]['primary'] = saved['shortcuts'][0]['primary']
+    untouched = saved['shortcuts'][1].copy()
     engine.write_settings(saved)
     qa.EVIDENCE = OUT / 'local-model-events'
     qa.EVIDENCE.mkdir(parents=True, exist_ok=True)
@@ -118,12 +117,6 @@ def main():
                             '--env', f'EXACTWHISPER_QA_EVIDENCE={qa.EVIDENCE}',
                             '--env', f'EXACTWHISPER_QA_WAV={args.wav.resolve()}', str(qa.APP)], check=True)
             engine.wait_for_launch()
-            result = take(19)
-            assert 'Whisper' in result['route'] and result['text'], result
-            print('A saved legacy route still transcribed with the cached Whisper file.', flush=True)
-            qa.activate(qa.ID)
-            engine.press('settings.section.engines')
-            engine.see('Legacy model storage', 'Ready offline')
             engine.press('settings.section.plugins')
             for index, entry in enumerate(entries):
                 identifier = entry['id']
@@ -237,7 +230,7 @@ def main():
                     qa.activate(qa.ID)
                 flags['catalog'] = True
             if not any(len(entry['models']) > 1 for entry in entries):
-                assert engine.settings()['shortcuts'][1]['primary'] == WHISPER
+                assert engine.settings()['shortcuts'][1] == untouched
             assert len(downloads) == len(entries)
             print('Removed each selected download without changing its workflow or breaking a sibling model.', flush=True)
         except BaseException:

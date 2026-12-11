@@ -57,59 +57,98 @@ enum JSONFiles {
 struct RecoveryTake: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     let createdAt: Date
-    let expiresAt: Date
     let routeName: String
     let shortcut: DictationShortcut
 }
 
 struct RecoveryStore {
-    static let capacity = 3
-    static let lifetime: TimeInterval = 24 * 60 * 60
+    static let diskLimit: Int64 = 512 * 1_048_576
+
+    struct Item {
+        let take: RecoveryTake
+        let bytes: Int64
+    }
+
     let folder: URL
+    var byteLimit = Self.diskLimit
 
     func audio(for take: RecoveryTake) -> URL {
         directory(for: take.id).appendingPathComponent("Recording.wav")
     }
 
-    func list(now: Date = Date()) throws -> [RecoveryTake] {
+    func list(retention: RecoveryPreferences.Retention = .day, protecting active: UUID? = nil,
+              now: Date = .now) throws -> [Item] {
         let fm = FileManager.default
-        var takes: [RecoveryTake] = []
+        var items: [Item] = []
         for directory in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]) {
             let name = directory.lastPathComponent
             let props = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             guard props.isDirectory == true, props.isSymbolicLink != true else { continue }
-            if name.hasPrefix(".saving-") { try fm.removeItem(at: directory); continue }
-            guard let id = UUID(uuidString: name),
-                let take = try? JSONFiles.read(RecoveryTake.self, from: directory.appendingPathComponent("Take.json")),
-                id == take.id else { continue }
-            if take.expiresAt <= now {
+            if name.hasPrefix(".saving-"), UUID(uuidString: String(name.dropFirst(8))) != nil {
                 try fm.removeItem(at: directory)
-            } else if fm.fileExists(atPath: audio(for: take).path) {
-                takes.append(take)
+                continue
+            }
+            guard let id = UUID(uuidString: name), name == id.uuidString,
+                  let take = try? JSONFiles.read(RecoveryTake.self, from: directory.appendingPathComponent("Take.json")),
+                  id == take.id else { continue }
+            if id != active, let expires = retention.expiration(of: take.createdAt), expires <= now {
+                try fm.removeItem(at: directory)
+            } else if let bytes = try Self.audioBytes(at: audio(for: take)) {
+                items.append(Item(take: take, bytes: bytes))
             }
         }
-        return takes.sorted { $0.createdAt > $1.createdAt }
+        return items.sorted {
+            $0.take.createdAt == $1.take.createdAt ? $0.take.id.uuidString > $1.take.id.uuidString :
+                $0.take.createdAt > $1.take.createdAt
+        }
     }
 
-    func save(_ url: URL, shortcut: DictationShortcut, routeName: String, now: Date = Date()) throws -> RecoveryTake {
-        guard try list(now: now).count < Self.capacity else {
-            throw EngineError("Recovery is full. This recording wasn’t saved. Discard an older recording to make space.")
+    func save(_ url: URL, shortcut: DictationShortcut, routeName: String,
+              preferences: RecoveryPreferences = .init(), now: Date = .now) throws -> RecoveryTake {
+        guard let bytes = try Self.audioBytes(at: url) else { throw EngineError("No recording was available to save.") }
+        guard bytes <= byteLimit else { throw EngineError("This recording exceeds Recovery’s storage limit.") }
+        var items = try list(retention: preferences.retention, now: now)
+        var used = items.reduce(Int64(0)) { $0 + $1.bytes }
+        var replacing: [Item] = []
+        while items.count >= preferences.countLimit || used > byteLimit - bytes {
+            guard preferences.whenFull == .replaceOldest, let oldest = items.popLast() else {
+                let cause = used > byteLimit - bytes ? "Recovery’s storage limit was reached." : "Recovery is full."
+                throw EngineError("\(cause) Discard an older recording to make space.")
+            }
+            replacing.append(oldest)
+            used -= oldest.bytes
         }
-        let take = RecoveryTake(id: UUID(), createdAt: now, expiresAt: now.addingTimeInterval(Self.lifetime),
-            routeName: routeName, shortcut: shortcut)
+        let take = RecoveryTake(id: UUID(), createdAt: now, routeName: routeName, shortcut: shortcut)
         let staging = folder.appendingPathComponent(".saving-\(take.id.uuidString)", isDirectory: true)
         let fm = FileManager.default
         try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: staging) }
         try fm.copyItem(at: url, to: staging.appendingPathComponent("Recording.wav"))
         try JSONFiles.write(take, to: staging.appendingPathComponent("Take.json"))
+        // Finish the new recording before replacing anything. If cleanup fails, undo the new take.
         try fm.moveItem(at: staging, to: directory(for: take.id))
+        do {
+            for item in replacing { try discard(item.take) }
+        } catch {
+            try discard(take)
+            throw EngineError("Couldn’t replace older recordings. Check available storage and try again.")
+        }
         return take
     }
 
     func discard(_ take: RecoveryTake) throws { try FileManager.default.removeItem(at: directory(for: take.id)) }
 
     private func directory(for id: UUID) -> URL { folder.appendingPathComponent(id.uuidString, isDirectory: true) }
+
+    private static func audioBytes(at url: URL) throws -> Int64? {
+        do {
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize, size > 0 else { return nil }
+            return Int64(size)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        }
+    }
 }
 
 struct Tokens: Sendable {

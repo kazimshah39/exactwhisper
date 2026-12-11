@@ -9,7 +9,7 @@ build() {
         -o "$qa/speech-qa.next" "$repo/ExactWhisper/Core/Contracts.swift" \
         "$repo"/ExactWhisper/Dictionary/Dictionary{Document,Library,Phrase,Replacement}.swift "$repo"/ExactWhisper/Dictionary/FluidDictionary.swift \
         "$repo"/ExactWhisper/Plugins/*.swift "$repo"/ExactWhisper/Speech/*.swift \
-        "$repo/Tests/Speech/Benchmark.swift"
+        "$repo/Tests/Speech/Benchmark.swift" "$repo/Tests/Speech/WhisperSpeech.swift"
     mv -f "$qa/speech-qa.next" "$qa/speech-qa"
 }
 

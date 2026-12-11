@@ -18,6 +18,9 @@ case ${1:-checks} in
         xcrun swiftc -swift-version 6 -warnings-as-errors -o "$work/release-tail" \
             ExactWhisper/System/Microphone.swift Tests/System/RecordingReleaseTailChecks.swift
         "$work/release-tail"
+        xcrun swiftc -swift-version 6 -warnings-as-errors -o "$work/dictation-history" \
+            ExactWhisper/Core/DictationHistory.swift Tests/System/DictationHistoryChecks.swift
+        "$work/dictation-history"
         ;;
     build)
         xcodegen generate

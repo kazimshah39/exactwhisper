@@ -268,7 +268,7 @@ func find(_ item: AXUIElement, name: String, depth: Int = 0, actionable: Bool = 
     let fields = description(item)
     let labels = fields.dropFirst()
     let role = fields.first ?? ""
-    if !actionable || ["AXButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXMenuItem"].contains(role) {
+    if !actionable || ["AXButton", "AXPopUpButton", "AXMenuButton", "AXCheckBox", "AXRadioButton", "AXMenuItem", "AXLink"].contains(role) {
         if labels.contains(name) || (actionable && labels.contains(where: {
             $0.hasPrefix(name + ", ") || $0.hasPrefix(name + "\n") || $0.hasPrefix(name + " · ")
         })) { return item }

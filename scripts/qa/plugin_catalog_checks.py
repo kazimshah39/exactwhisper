@@ -92,8 +92,8 @@ def main():
             print('Offline retry, compatibility, review on detail, and tampered bytes rejection passed.', flush=True)
 
             state['response'] = 'wrong-signature'
-            engine.press('settings.section.engines')
-            engine.see('Apple Speech')
+            engine.press('settings.section.workflows')
+            engine.see('Dictation shortcuts')
             engine.press('settings.section.plugins')
             engine.see(detail)
             engine.press(detail)
@@ -105,8 +105,8 @@ def main():
             print('A matching hash with a valid Developer ID signature for the wrong identifier was rejected.', flush=True)
 
             state['response'] = 'valid'
-            engine.press('settings.section.engines')
-            engine.see('Apple Speech')
+            engine.press('settings.section.workflows')
+            engine.see('Dictation shortcuts')
             engine.press('settings.section.plugins')
             engine.see(detail)
             engine.press(detail)
@@ -122,8 +122,6 @@ def main():
             assert binary == catalog / plugin['id'].lower() / 'plugin' and binary.read_bytes() == payload
             assert persisted['shortcuts'][0]['primary'] == settings['shortcuts'][0]['primary']
             assert not any(e['event'] == 'recording' for e in qa.events(started))
-            engine.press('settings.section.engines')
-            engine.see(f'{SAMPLE} · fixed-reply')
             engine.press('settings.section.workflows')
             engine.press('Edit Apple QA')
             engine.choose('workflow.primary', f'{SAMPLE} · fixed-reply')
@@ -159,7 +157,8 @@ def main():
             engine.press('plugins.confirmRemove')
             qa.wait(lambda: not binary.exists() and not engine.settings()['connections'], 'Managed plugin not removed')
             assert engine.settings()['shortcuts'][0]['primary']['connectionID'] == plugin['id']
-            engine.see('No speech plugins installed.', 'plugins.installFromFile')
+            page = engine.see('plugins.detail.appleSpeech', 'plugins.installFromFile')
+            assert installed_detail not in page, page
             engine.press('plugins.installFromFile')
             engine.see('open-panel', 'OKButton')
             qa.activate(qa.ID)

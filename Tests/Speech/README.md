@@ -1,6 +1,6 @@
 # Local speech QA
 
-This standalone macOS QA tool uses the real engine request types and the same speech adapters as the app. It does not open ExactWhisper, use an existing app's settings, or record from the microphone. All fixture WAVs and the optional Whisper model go into Git-ignored `build/speech-qa/`. Apple assets are managed and shared by macOS; the QA tool does not remove them.
+This standalone macOS QA tool uses the app’s engine request types and Apple Speech adapter. Whisper Small is included only as a benchmark comparison. It does not open ExactWhisper, use an existing app's settings, or record from the microphone. All fixture WAVs and the optional Whisper model go into Git-ignored `build/speech-qa/`. Apple assets are managed and shared by macOS; the QA tool does not remove them.
 
 From the repository root, on Apple Silicon with Xcode 26, `ffmpeg`, and `python3`:
 
@@ -18,7 +18,7 @@ bash Tests/Speech/run.sh check
 bash Tests/Speech/run.sh offline
 ```
 
-Before `check` or `offline`, copy a verified [Whisper Small model](https://huggingface.co/ggerganov/whisper.cpp/blob/80da2d8bfee42b0e836fc3a9890373e5defc00a6/ggml-small.bin) (488 MB) to `build/speech-qa/installed-ggml-small.bin`. Its SHA-256 is `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`. The QA runner also accepts a locally built `build/speech-qa/whisper-build/bin/whisper-cli`. The app uses only the standard Apple Silicon Homebrew CLI at `/opt/homebrew/opt/whisper.cpp/bin/whisper-cli` and an existing verified cache at `~/Library/Application Support/<bundle ID>/Models/Whisper/ggml-small.bin`. The app does not download Whisper models.
+Before `check` or `offline`, copy a verified [Whisper Small model](https://huggingface.co/ggerganov/whisper.cpp/blob/80da2d8bfee42b0e836fc3a9890373e5defc00a6/ggml-small.bin) (488 MB) to `build/speech-qa/installed-ggml-small.bin`. Its SHA-256 is `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`. The QA runner also accepts a locally built `build/speech-qa/whisper-build/bin/whisper-cli`. Otherwise, QA uses the standard Apple Silicon Homebrew CLI at `/opt/homebrew/opt/whisper.cpp/bin/whisper-cli`.
 
 ## What was verified
 
@@ -32,13 +32,13 @@ Times are **first call in a fresh QA process / median of three immediate repetit
 | DictationTranscriber | 183 / 85, recognized | Download not complete; not measured | Download not complete; not measured | 392 / 209, English plus incorrect words |
 | Whisper Small multilingual | 649 / 398, recognized | 682 / 449, recognized | 676 / 454, recognized | 753 / 487, English only; explicit Turkish retained only Turkish |
 
-`SpeechTranscriber` resolved the Turkish locale but `AssetInventory` returned `.unsupported`, so locale matching on its own is not readiness. English SpeechTranscriber setup took 3.8 seconds and made English Dictation available too. French SpeechTranscriber setup took 157 seconds. The French and Turkish Dictation downloads did not complete during the QA window and were stopped after about 16 and 10 minutes, respectively; ready status and recognition for those combinations are unverified. `DictationTranscriber.Preset.shortDictation` emitted no final text for the spoken English WAV in this file flow; `.longDictation` recognized it. The Whisper route is useful as an explicit optional Turkish-language alternative; do not promise reliable mixed-language dictation from these results.
+`SpeechTranscriber` resolved the Turkish locale but `AssetInventory` returned `.unsupported`, so locale matching on its own is not readiness. English SpeechTranscriber setup took 3.8 seconds and made English Dictation available too. French SpeechTranscriber setup took 157 seconds. The French and Turkish Dictation downloads did not complete during the QA window and were stopped after about 16 and 10 minutes, respectively; ready status and recognition for those combinations are unverified. `DictationTranscriber.Preset.shortDictation` emitted no final text for the spoken English WAV in this file flow; `.longDictation` recognized it. These results do not establish reliable mixed-language dictation.
 
 ## Follow-up: French and Turkish Apple assets
 
 After the DictationTranscriber asset downloads finished, a second network-blocked run recognized all three measured keywords in each English, French, and Turkish clip. Cold / median warm model latency was 370 / 88 ms for English, 306 / 110 ms for French, and 280 / 83 ms for Turkish. The same run confirmed SpeechTranscriber was fastest for supported locales and selected only English on the mixed clip. DictationTranscriber and Whisper Small also missed one language on that clip.
 
-Use SpeechTranscriber by default. Use DictationTranscriber for Turkish where its assets are available. Keep Whisper Small optional, not a default or an advertised mixed-language model.
+Use SpeechTranscriber by default. Use DictationTranscriber for Turkish where its assets are available.
 
 ## Platform and benchmark notes
 

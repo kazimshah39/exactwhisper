@@ -107,18 +107,6 @@ def main():
             launch(server.server_port)
             assert 'Fixture heard qa-api.' == take(19)['text']
             qa.activate(qa.ID)
-            press('settings.section.engines')
-            engines = engine.see('Apple Speech · Standard', 'Apple Speech · Extended Languages')
-            assert 'Whisper' not in engines.split('Legacy model storage')[0]
-            assert 'model.download.small' not in engines
-            press('Details for Apple Speech · Standard')
-            apple = engine.tree()
-            if 'Start here for English or French.' not in apple:
-                qa.tool('click', qa.ID, 'Details for Apple Speech · Standard')
-                apple = engine.tree()
-            assert 'Start here for English or French.' in apple, apple
-            (OUT / 'apple-setup.ax.txt').write_text(apple)
-            subprocess.run([str(qa.QA / 'native'), 'key', '53', '0', '60'], check=True)
             press('settings.section.plugins')
             engine.see('catalog.retry')
             state['available'] = True

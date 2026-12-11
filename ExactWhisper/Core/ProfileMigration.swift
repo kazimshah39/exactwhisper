@@ -27,6 +27,7 @@ enum ProfileMigration {
         let stagedPlugins = ManagedPluginFiles(root: staging.root)
         let installedPlugins = ManagedPluginFiles(root: destination.root)
         var unavailableKeys = Set<UUID>()
+        var recoveryRetention: RecoveryPreferences.Retention = .day
         if let kind = try item(at: source.settings) {
             guard kind == .file else { throw EngineError("The previous settings file is not a regular file.") }
             var settings = try JSONFiles.read(AppSettings.self, from: source.settings)
@@ -46,6 +47,7 @@ enum ProfileMigration {
                     settings.connections[index] = connection
                 }
             }
+            recoveryRetention = settings.recoveryPreferences?.retention ?? .day
             try JSONFiles.write(settings, to: staging.settings)
             let keys = Set(settings.connections.compactMap(\.tokenReference))
             unavailableKeys = Set(keys.filter { !copyKey($0) })
@@ -54,7 +56,7 @@ enum ProfileMigration {
         let stagedModels = staging.root.appending(path: "Models", directoryHint: .isDirectory)
         try copyModelTree(from: models, to: stagedModels)
         try relocateOlderPluginModels(in: stagedModels)
-        try copyRecovery(from: source, to: staging, now: now)
+        try copyRecovery(from: source, to: staging, retention: recoveryRetention, now: now)
 
         // Commit only the complete staged profile. `moveItem` can replace a newly created
         // directory on some filesystems; use the explicit exclusive rename on macOS.
@@ -118,7 +120,8 @@ enum ProfileMigration {
         }
     }
 
-    private static func copyRecovery(from source: AppFiles, to staging: AppFiles, now: Date) throws {
+    private static func copyRecovery(from source: AppFiles, to staging: AppFiles,
+                                     retention: RecoveryPreferences.Retention, now: Date) throws {
         guard try item(at: source.recovery) == .directory else { return }
         let fm = FileManager.default
         for directory in try fm.contentsOfDirectory(at: source.recovery, includingPropertiesForKeys: nil) {
@@ -128,7 +131,7 @@ enum ProfileMigration {
             let audio = directory.appending(path: "Recording.wav")
             guard try item(at: metadata) == .file, try item(at: audio) == .file,
                   let take = try? JSONFiles.read(RecoveryTake.self, from: metadata), take.id == id,
-                  take.expiresAt > now else { continue }
+                  retention.expiration(of: take.createdAt).map({ $0 > now }) ?? true else { continue }
             let target = staging.recovery.appending(path: name, directoryHint: .isDirectory)
             try fm.createDirectory(at: target, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             try JSONFiles.write(take, to: target.appending(path: metadata.lastPathComponent))

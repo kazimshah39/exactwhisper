@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""One native smoke session for compact Engines, Plugins and General."""
+"""One native smoke session for Workflows, Plugins and General."""
 import json
-import subprocess
 import time
 
 import engine_settings_checks as engine
 import session_checks as qa
 
-WORK = qa.QA / 'compact-engines'
+WORK = qa.QA / 'compact-settings'
 SAMPLE = 'Fixed Reply Sample'
 
 
@@ -45,7 +44,14 @@ def main():
 
         engine.press('settings.section.plugins')
         qa.tool('click', qa.ID, 'plugins.tab.installed')
-        engine.see('Existing API Connections', 'No speech plugins installed.', 'Primary QA API')
+        engine.see('Existing API Connections', 'plugins.detail.appleSpeech', 'Primary QA API')
+        engine.press('plugins.detail.appleSpeech')
+        detail = engine.see('plugins.appleSpeech.model', 'plugins.appleSpeech.language', 'Built in')
+        assert 'Install Plugin' not in detail and 'Remove Plugin' not in detail, detail
+        engine.press('plugins.appleSpeech.moreOptions')
+        engine.see('Apple Speech languages')
+        engine.press('plugins.detail.back')
+        engine.see('plugins.detail.appleSpeech', 'plugins.installFromFile')
         engine.press('Edit Primary QA API')
         engine.see('Edit Existing Connection', 'http://127.0.0.1:1/v1/qa')
         engine.press('Cancel')
@@ -66,36 +72,24 @@ def main():
         engine.see('Only install a program you trust', 'Audio destination')
         engine.press('plugins.confirmInstall')
         engine.see(f'Settings for {SAMPLE}')
-        engine.press('settings.section.engines')
-        page = engine.see('engines.language.apple', 'Added engines', 'Apple Speech · Standard', 'Apple Speech · Extended Languages',
-                          'Whisper · Small (multilingual)', f'{SAMPLE} · fixed-reply', f'{SAMPLE} · second-qa-model',
-                          'Primary QA API · qa-api', 'Network', 'Local (declared)', 'Ready offline')
-        assert all(name not in page for name in ('Current dictation', 'Edit Workflow', 'Custom connections',
-                                                  'Add Custom Connection', 'Start here for English or French.'))
-        qa.wait(lambda: engine.tree().count('Ready offline') >= 3, 'Built-in model checks did not finish')
-        (WORK / 'engines.ax.txt').write_text(engine.tree())
-        pid = qa.running().split()[0]
-        windows = subprocess.check_output([str(qa.QA / 'indicator-evidence/windows'), pid], text=True)
-        window = next(line.split()[0] for line in windows.splitlines() if float(line.split()[3]) >= 700)
-        subprocess.run(['screencapture', '-x', '-o', '-l', window, str(WORK / 'engines.png')], check=True)
-        engine.choose('engines.language.apple', 'Turkish')
-        engine.see('Unavailable')
-        engine.press('Details for Apple Speech · Standard')
-        engine.see('Start here for English or French.', 'Turkish', 'Choose a different model or language.')
-        qa.tool('key', 53, 0, 100)
-        qa.wait(lambda: 'Start here for English or French.' not in engine.tree(), 'Details did not dismiss')
-        engine.choose('engines.language.apple', 'English')
-        qa.wait(lambda: engine.tree().count('Ready offline') >= 2, 'English readiness did not restore')
         engine.press('settings.section.workflows')
         unchanged = engine.settings()
         engine.press('Edit Apple QA')
+        engine.see('Apple Speech · Standard', 'Ready offline')
+        engine.choose('workflow.language', 'Turkish')
+        engine.see('Unavailable', 'Choose a different model or language.')
+        engine.choose('workflow.language', 'English')
+        engine.see('Ready offline')
+        engine.choose('workflow.primary', f'{SAMPLE} · fixed-reply')
         engine.choose('workflow.primary', f'{SAMPLE} · second-qa-model')
-        engine.see('Save Workflow')
+        engine.press('workflow.moreModels')
+        engine.see('Back to Workflow')
+        engine.press('workflow.backFromModels')
+        engine.see(f'{SAMPLE} · second-qa-model', 'Save Workflow')
         engine.press('Cancel')
         assert engine.settings() == unchanged
         assert not [e for e in qa.events(start) if e['event'] in ('recording', 'result', 'fallback')]
-        print('Plugins owns API setup and trusted install; both declared models appeared in Engines and Workflows.')
-        print('Compact catalog kept language readiness visible and put recommendations and errors in Details. No audio or downloads.')
+        print('Plugins owns setup; Workflows shows Apple language readiness and keeps the selected model after visiting Plugins.')
     finally:
         qa.stop()
         manifest.unlink(missing_ok=True)

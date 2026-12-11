@@ -2,6 +2,38 @@
 
 Most entries below are historical and describe the indicated build only. Native QA uses a separate test profile and WAVs. Tests distinguish audio captured through the Mac microphone from prerecorded fixture audio.
 
+## Direct Recovery engine menu
+
+- Signed build 23 in isolated Tart listed the two ready test engines directly and omitted unready Apple Speech and the old Retry Options item. The row’s separate setup link opened the expected Apple model and language. Selecting the simulated online engine did not prompt or consume the take. Retry showed the exact test URL and no engine picker; Cancel kept the take. **Send & Retry** ran a fixed-text fixture and left workflow approvals unchanged. The fixture did not read or upload the WAV. Evidence: `build/DirectRecoveryQA/`.
+
+## Compact Recovery rows
+
+- Signed build 22 in headless Tart showed the engine menu, Retry, and Discard together. Two fixture takes initially used the global default. Selecting another engine changed only its row without starting a retry; reset restored the default. Explicit Retry transcribed through the alternate local fixture and credited it in History. Discard removed only its own take. No Apple Speech download or online upload was tested. Evidence: `build/CompactRecoveryQA/`.
+
+## Ready-only engine menus and History attribution
+
+- Signed build 21 in headless Tart showed a saved unready Apple Speech model outside the menu; the open menu contained only the ready fixed-reply fixture. The Apple Speech setup link opened the saved model and language and returned to the same workflow draft. A Recovery retry through the fixed-reply fixture showed its engine and model in History and persisted that label on disk. No Apple model download or real speech transcription was run. Evidence: `build/ReadyEngineHistoryQA/`.
+- The command-line checks passed, including reopening History with both a labeled and an older unlabeled entry.
+
+## Built-in Apple Speech setup
+
+- Signed build 19 in headless Tart showed the built-in Installed card, model and language controls, and a setup action for an unready Apple model. A seeded Recovery take opened that same page with Extended Languages and English (US) selected; Back returned to Retry and retained the WAV. The setup action itself and actual transcription were not run. Evidence: `build/AppleSpeechSetupQA/guest-card.log` and `guest-recovery.log`. The daily update was staged to install on quit.
+
+## Recovery settings
+
+- Routing checks verified original workflow upload approval, including revoked approvals and changed destinations. A disposable Recovery store verified defaults, saved choices, count and disk limits, opt-in replacement, and expiry protection during retry. After removing the save toggle, the routing and Recovery checks and signed arm64 build 16 passed. The daily update was staged to install on quit; no interactive desktop test was run for this change.
+
+## Dictation History
+
+- A disposable profile verified reopening persisted history, all three retention choices, the 20-entry cap, expiry on disk, deletion, backup exclusion, and safe handling of unreadable or unwritable history. The unsigned app build passed. No interactive Settings or clipboard test; the daily app was left alone.
+
+## Ghostty → Herdr → Pi paste investigation
+
+- On macOS 26.6.2 in headless Tart, a signed ExactWhisper Debug build used the real Press Start/Stop and Paste Last shortcuts with a fixed-reply plugin. Ghostty 1.4.0 → Herdr 0.9.5 → Pi 1.9.1 accepted all six consecutive pastes into a stable Pi draft, including Unicode. A separate synthetic Fn / Globe test also pasted into the draft. The original plain text and rich text clipboard data were restored, and no prompt was submitted.
+- Herdr copy mode swallowed a posted paste; after leaving copy mode, Paste Last reached the draft. A title-only window change during transcription blocked auto-paste even without a pane switch, and Paste Last still worked. Multiline Raw text and leaving and returning to Ghostty did not auto-paste. Auto-paste skips showed no extra message.
+- **Open issue:** switching to a different Herdr pane after stop can send the result to that pane when the host window title is unchanged. This reproduced with Herdr keyboard navigation (including the default title format) and an API-driven focus change. A posted ⌘V is not proof of delivery to the intended pane. Do not remove the title guard without a way to distinguish panes.
+- Host insertion policy and clipboard checks passed. No app behavior changes, physical microphone, physical Globe key, or live provider tests. Evidence: `build/qa/herdr-paste/matrix*.log` and `host-insertion-checks.log` in that folder.
+
 ## Downloaded models in workflow pickers
 
 - A disposable app and profile in headless Tart showed Apple Speech and a configured API in the primary picker. A local plugin model appeared in both primary and backup pickers only after its fixture file passed verification; its undownloaded sibling stayed hidden. Removing the file hid the model from other workflows and left the saved assignment visible as **Download needed** with a download action. **Get More Models…** opened Installed and returned to the same unsaved workflow choice.

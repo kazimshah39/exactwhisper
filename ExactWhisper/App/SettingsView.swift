@@ -13,25 +13,18 @@ struct SettingsView: View {
         Set(controller.settings.shortcuts.filter(\.enabled).flatMap(\.modelSelections))
     }
     @State private var editor: DictationShortcut?
-    @State private var recoveryEditor: RecoverySelection?
-    @State private var appleLanguage: String? = "en-US"
-
-    private struct RecoverySelection: Identifiable {
-        let take: RecoveryTake
-        let choice: ModelChoice
-        var id: UUID { take.id }
-    }
 
     private enum SectionName: String, CaseIterable, Identifiable {
-        case general = "General", workflows = "Workflows", engines = "Engines", plugins = "Plugins", dictionary = "Dictionary", recovery = "Recovery"
+        case general = "General", workflows = "Workflows", plugins = "Plugins", dictionary = "Dictionary"
+        case history = "History", recovery = "Recovery"
         var id: Self { self }
         var icon: String {
             switch self {
             case .general: "gearshape"
             case .workflows: "point.3.connected.trianglepath.dotted"
-            case .engines: "waveform"
             case .plugins: "puzzlepiece.extension"
             case .dictionary: "text.book.closed"
+            case .history: "clock"
             case .recovery: "arrow.counterclockwise.circle"
             }
         }
@@ -54,13 +47,13 @@ struct SettingsView: View {
                     switch page {
                     case .general: general
                     case .workflows: workflows
-                    case .engines: engines
                     case .plugins: PluginsSettingsView(controller: controller, readiness: readiness, store: pluginStore)
                     case .dictionary:
                         DictionarySettingsView(library: Binding(get: { controller.settings.dictionary }, set: { library in
                             controller.update { $0.dictionary = library }
                         }))
-                    case .recovery: recovery
+                    case .history: DictationHistoryView(history: controller.history)
+                    case .recovery: RecoveryView(controller: controller, readiness: readiness)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -68,9 +61,6 @@ struct SettingsView: View {
         }
         .sheet(item: $editor) { shortcut in
             WorkflowEditor(controller: controller, readiness: readiness, pluginStore: pluginStore, shortcut: shortcut)
-        }
-        .sheet(item: $recoveryEditor) { selection in
-            RecoveryEnginePicker(controller: controller, take: selection.take, choice: selection.choice)
         }
         .sheet(isPresented: $permissions.presented) {
             PermissionsSetupView(setup: permissions, busy: controller.busy)
@@ -216,72 +206,6 @@ struct SettingsView: View {
         }
     }
 
-    private var engines: some View {
-        Form {
-            let choices = controller.choices()
-            Section("Apple Speech") {
-                LanguagePicker(language: $appleLanguage).accessibilityIdentifier("engines.language.apple")
-                ForEach(choices.filter { $0.connectionID == EngineConnection.apple.id }, id: \.self) { choice in
-                    EngineModelRow(controller: controller, readiness: readiness, choice: choice, visible: settingsVisible, language: appleLanguage)
-                }
-            }
-            if readiness.legacyWhisperDownloadExists {
-                Section("Legacy model storage") {
-                    EngineModelRow(controller: controller, readiness: readiness, choice: .whisper, visible: settingsVisible, language: nil)
-                }
-            }
-            let added = choices.filter { controller.engine(for: $0)?.isLocalModel == false }
-            if !added.isEmpty {
-                Section("Added engines") {
-                    ForEach(added, id: \.self) { choice in
-                        if let connection = controller.engine(for: choice) {
-                            AddedEngineRow(choice: choice, connection: connection, controller: controller, readiness: readiness)
-                        }
-                    }
-                }
-            }
-        }.formStyle(.grouped)
-            .task(id: settingsVisible) { if settingsVisible { await readiness.watchStorage() } }
-    }
-
-    private var recovery: some View {
-        Form {
-            Section {
-                if controller.recovery.isEmpty {
-                    Text("No failed recordings.").foregroundStyle(.secondary)
-                }
-                ForEach(controller.recovery) { take in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(controller.engine(for: take.shortcut.primary)?.label(take.shortcut.primary.model) ?? take.routeName)
-                            .fontWeight(.medium)
-                        HStack {
-                            Text(take.createdAt.formatted(date: .abbreviated, time: .shortened))
-                            Text("Expires \(take.expiresAt.formatted(date: .abbreviated, time: .shortened))")
-                        }.font(.caption).foregroundStyle(.secondary)
-                        HStack {
-                            Button("Retry") {
-                                if controller.canRetryOriginal(take) { controller.retry(take) }
-                                else {
-                                    let original = take.shortcut.primary
-                                    recoveryEditor = .init(take: take, choice: controller.engine(for: original) == nil ? .apple : original)
-                                }
-                            }.accessibilityIdentifier("recovery.retry.\(take.id.uuidString)")
-                            Button("Choose Engine…") { recoveryEditor = .init(take: take, choice: .apple) }
-                            Spacer()
-                            Button("Discard", role: .destructive) { controller.discard(take) }
-                        }.disabled(controller.busy)
-                    }.padding(.vertical, 4)
-                }
-            } header: { Text("Saved recordings") } footer: {
-                if !controller.recovery.isEmpty {
-                    Text("Saved recordings stay on this Mac for up to 24 hours. Retrying does not paste the result.")
-                }
-            }
-            if controller.lastResult != nil {
-                Section("Last result") { Button("Copy Last Dictation", action: controller.copyLast) }
-            }
-        }.formStyle(.grouped)
-    }
 }
 
 struct LanguagePicker: View {
@@ -321,6 +245,7 @@ private struct WorkflowEditor: View {
     let pluginStore: PluginStoreState
     @State var shortcut: DictationShortcut
     @State private var showingPlugins = false
+    @State private var appleSetup: ModelReadiness.Selection?
     @State private var message: String?
     @State private var confirmingRemoval = false
     @State private var verifying = false
@@ -336,32 +261,31 @@ private struct WorkflowEditor: View {
 
     var body: some View {
         let approval = pendingApproval
-        let choices = controller.choices()
-        let downloads = Set(choices.compactMap(downloadSelection))
-        let available = choices.filter { choice in
-            guard let selection = downloadSelection(choice) else { return true }
-            return readiness.status(selection).isReadyOffline
-        }
+        let hasLocalPlugins = controller.settings.connections.contains { $0.officialPlugin?.isLocal == true }
         VStack(spacing: 0) {
             Form {
                 Section("Workflow") {
                     TextField("Name", text: $shortcut.name)
                     LabeledContent("Shortcut") { ShortcutRecorder(key: $shortcut.key, controller: controller) }
-                    Picker("Engine", selection: $shortcut.primary) {
-                        if !available.contains(shortcut.primary) {
-                            Text(retainedChoiceName(shortcut.primary)).tag(shortcut.primary)
+                    EnginePicker(title: "Engine", controller: controller, readiness: readiness,
+                                 selection: Binding(get: { shortcut.primary }, set: { if let choice = $0 { shortcut.primary = choice } }),
+                                 availability: .language(shortcut.language))
+                        .accessibilityIdentifier("workflow.primary").onChange(of: shortcut.primary) { _, current in
+                            shortcut.primaryPermission = nil
+                            if shortcut.backup == current { shortcut.backup = nil; shortcut.backupPermission = nil }
                         }
-                        ForEach(available, id: \.self) { choice in Text(controller.choiceName(choice)).tag(choice) }
-                    }.accessibilityIdentifier("workflow.primary").onChange(of: shortcut.primary) { _, current in
-                        shortcut.primaryPermission = nil
-                        if shortcut.backup == current { shortcut.backup = nil; shortcut.backupPermission = nil }
-                    }
-                    Button("Get More Models…") { showPlugins(hasLocalPlugins: !downloads.isEmpty) }
-                        .buttonStyle(.link).accessibilityIdentifier("workflow.moreModels")
+                    HStack(spacing: 16) {
+                        Button("Set Up Apple Speech…") { openAppleSetup(for: shortcut.primary) }
+                            .accessibilityIdentifier("workflow.setupAppleSpeech")
+                        Button("Get More Models…") { showPlugins(hasLocalPlugins: hasLocalPlugins) }
+                            .accessibilityIdentifier("workflow.moreModels")
+                    }.buttonStyle(.link)
                     LanguagePicker(language: $shortcut.language,
                                    model: controller.engine(for: shortcut.primary)?.officialPlugin?.localModel(shortcut.primary.model))
                         .accessibilityIdentifier("workflow.language")
-                    if !canEnable && primaryStatus != .checking {
+                    if primarySelection.isApple && primaryStatus.isReadyOffline {
+                        ModelStatusLabel(status: primaryStatus, showsLanguage: false)
+                    } else if !canEnable && primaryStatus != .checking && !(primarySelection.isApple && primaryStatus.canDownload) {
                         ModelSetupStatus(controller: controller, readiness: readiness, selection: primarySelection)
                     }
                     if !shortcut.enabled || controller.settings.shortcuts.contains(where: { $0.id == shortcut.id && !$0.enabled }) {
@@ -370,7 +294,7 @@ private struct WorkflowEditor: View {
                     }
                 }
                 Section {
-                    DisclosureGroup("More Options", isExpanded: $advanced) { advancedOptions(available) }
+                    DisclosureGroup("More Options", isExpanded: $advanced) { advancedOptions }
                         .accessibilityIdentifier("workflow.advanced")
                 }
             }.formStyle(.grouped).disabled(verifying)
@@ -405,7 +329,18 @@ private struct WorkflowEditor: View {
             }.padding(14).disabled(verifying)
         }.frame(width: 555, height: advanced ? 550 : 375).interactiveDismissDisabled(verifying)
             .task(id: shortcut.modelSelections) { await readiness.watch(shortcut.modelSelections, controller: controller) }
-            .task(id: downloads) { await readiness.watch(downloads, controller: controller) }
+            .sheet(item: $appleSetup) { selection in
+                VStack(spacing: 0) {
+                    HStack {
+                        Button("Back to Workflow", systemImage: "chevron.left") { appleSetup = nil }
+                            .accessibilityIdentifier("workflow.backFromAppleSpeech")
+                        Spacer()
+                    }.padding(16)
+                    Divider()
+                    AppleSpeechSetup(controller: controller, readiness: readiness,
+                                     model: selection.choice, language: selection.language)
+                }.frame(width: 580, height: 540)
+            }
             .sheet(isPresented: $showingPlugins) {
                 VStack(spacing: 0) {
                     PluginsSettingsView(controller: controller, readiness: readiness, store: pluginStore)
@@ -419,6 +354,11 @@ private struct WorkflowEditor: View {
             }
     }
 
+    private func openAppleSetup(for choice: ModelChoice) {
+        appleSetup = .init(choice: choice.connectionID == EngineConnection.apple.id ? choice : .apple,
+                           language: shortcut.language)
+    }
+
     private func showPlugins(hasLocalPlugins: Bool) {
         pluginStore.detail = nil
         pluginStore.tab = hasLocalPlugins ? .installed : .discover
@@ -429,22 +369,7 @@ private struct WorkflowEditor: View {
         showingPlugins = true
     }
 
-    /// Downloads are shared across languages. Language readiness is checked separately after selection.
-    private func downloadSelection(_ choice: ModelChoice) -> ModelReadiness.Selection? {
-        guard controller.engine(for: choice)?.officialPlugin?.isLocal == true else { return nil }
-        return .init(choice: choice, language: nil, checksLanguage: false)
-    }
-
-    private func retainedChoiceName(_ choice: ModelChoice) -> String {
-        let name = controller.choiceName(choice)
-        guard let selection = downloadSelection(choice) else { return name }
-        let status = readiness.status(selection)
-        if status.canDownload { return "\(name) (Download needed)" }
-        if case .unavailable = status { return "\(name) (Unavailable)" }
-        return name
-    }
-
-    private func advancedOptions(_ available: [ModelChoice]) -> some View {
+    private var advancedOptions: some View {
         Group {
             Picker("Recording mode", selection: Binding(get: { shortcut.mode }, set: { shortcut.recordingMode = $0 })) {
                 ForEach(RecordingMode.allCases) { mode in Text(mode.label).tag(mode) }
@@ -454,18 +379,18 @@ private struct WorkflowEditor: View {
             }.pickerStyle(.segmented)
             Toggle("Paste automatically", isOn: $shortcut.autoPaste)
             Toggle("Use Dictionary", isOn: $shortcut.useDictionary)
-            Picker("If transcription fails", selection: $shortcut.backup) {
-                Text("Save to Recovery").tag(ModelChoice?.none)
-                if let backup = shortcut.backup, !available.contains(backup) || backup == shortcut.primary {
-                    Text(retainedChoiceName(backup)).tag(Optional(backup))
-                }
-                ForEach(available.filter { $0 != shortcut.primary }, id: \.self) { choice in
-                    Text(controller.choiceName(choice)).tag(Optional(choice))
-                }
-            }.accessibilityIdentifier("workflow.backup").onChange(of: shortcut.backup) { _, _ in shortcut.backupPermission = nil }
+            EnginePicker(title: "If transcription fails", controller: controller, readiness: readiness,
+                         selection: $shortcut.backup, noneLabel: "Save to Recovery", excluding: shortcut.primary,
+                         availability: .language(shortcut.language))
+                .accessibilityIdentifier("workflow.backup").onChange(of: shortcut.backup) { _, _ in shortcut.backupPermission = nil }
             if let backup = shortcut.backup {
                 let selection = ModelReadiness.Selection(choice: backup, language: shortcut.language)
-                if !readiness.status(selection).allowsWorkflowEnablement {
+                let status = readiness.status(selection)
+                if selection.isApple && !status.allowsWorkflowEnablement && status != .checking {
+                    Button("Set Up Apple Speech…") { openAppleSetup(for: backup) }
+                        .buttonStyle(.link).accessibilityIdentifier("workflow.setupAppleBackup")
+                }
+                if !status.allowsWorkflowEnablement && !(selection.isApple && (status.canDownload || status == .checking)) {
                     ModelSetupStatus(controller: controller, readiness: readiness, selection: selection)
                 }
                 if let approval = controller.remoteApproval(for: backup) {
@@ -532,62 +457,7 @@ private func hasShortcutConflict(_ key: ShortcutKey?, id: UUID, settings: AppSet
     return matches(settings.pasteLastKey) || settings.shortcuts.contains { $0.id != id && $0.enabled && matches($0.key) }
 }
 
-private struct RecoveryEnginePicker: View {
-    @Environment(\.dismiss) private var dismiss
-    let controller: DictationController
-    let take: RecoveryTake
-    @State var choice: ModelChoice
-    @State private var status: ModelStatus = .checking
-    @State private var languageOverride: String?
-    @State private var overridesLanguage = false
-
-    private var model: OfficialLocalModel? { controller.engine(for: choice)?.officialPlugin?.localModel(choice.model) }
-    private var language: String? { overridesLanguage ? languageOverride : take.shortcut.language }
-    private var selection: ModelReadiness.Selection { .init(choice: choice, language: language) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Retry Recording").font(.title2.weight(.semibold))
-            Picker("Engine", selection: $choice) {
-                ForEach(controller.choices(retaining: take.shortcut.primary), id: \.self) { item in
-                    Text(controller.choiceName(item)).tag(item)
-                }
-            }.accessibilityIdentifier("recovery.engine").onChange(of: choice) { _, _ in overridesLanguage = false }
-            if let model, model.languageProblem(take.shortcut.language) != nil {
-                LanguagePicker(language: Binding(get: { language }, set: {
-                    languageOverride = $0
-                    overridesLanguage = true
-                }), model: model)
-                    .accessibilityIdentifier("recovery.language")
-            }
-            let connection = controller.engine(for: choice)
-            let localModel = connection?.isLocalModel == true || connection?.officialPlugin?.isLocal == true
-            let approval = controller.remoteApproval(for: choice)
-            if localModel, !status.isReadyOffline { ModelStatusLabel(status: status) }
-            if let approval {
-                AudioDestinationNote(destination: approval.destination, scope: "Send only this recording to:")
-            }
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(approval == nil ? "Transcribe" : "Send & Retry") {
-                    controller.retry(take, using: choice, permission: approval, language: language)
-                    dismiss()
-                }.buttonStyle(.borderedProminent)
-                    .disabled(connection == nil || (localModel && !status.isReadyOffline))
-                    .accessibilityIdentifier("recovery.transcribe")
-            }
-        }.padding(22).frame(width: 470)
-        .task(id: selection) {
-            status = .checking
-            let current = selection
-            let checked = await controller.modelStatus(current.choice, language: current.language)
-            if !Task.isCancelled && selection == current { status = checked }
-        }
-    }
-}
-
-private struct AudioDestinationNote: View {
+struct AudioDestinationNote: View {
     let destination: String
     let scope: String
 

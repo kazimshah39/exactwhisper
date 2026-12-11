@@ -26,7 +26,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         permissions.offerIfNeeded()
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) { permissions.refresh() }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        permissions.refresh()
+        controller.history.refresh()
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showSettings()
@@ -56,10 +59,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func showSettings() {
+        let isFirstShow = settingsWindow == nil
+        let launchScreen = isFirstShow ? NSScreen.main : nil
         let window = settingsWindow ?? makeSettingsWindow()
         _ = NSApp.setActivationPolicy(.regular)
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate()
+        // Position only the new window; reopening Settings keeps the user's frame.
+        if isFirstShow, let visibleFrame = (launchScreen ?? NSScreen.screens.first)?.visibleFrame {
+            window.setFrameOrigin(NSPoint(
+                x: visibleFrame.midX - window.frame.width / 2,
+                y: visibleFrame.midY - window.frame.height / 2
+            ))
+        }
         window.makeKeyAndOrderFront(nil)
         controller.refreshRecovery()
         controller.event("settingsOpened", ["policy": NSApp.activationPolicy().rawValue, "pid": ProcessInfo.processInfo.processIdentifier])
@@ -76,9 +88,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         window.title = "ExactWhisper Settings"
         window.identifier = NSUserInterfaceItemIdentifier("ExactWhisper.Settings")
         window.contentMinSize = minimum
+        // Hosting can replace the initial content size before its first layout.
+        window.setContentSize(minimum)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.center()
         settingsWindow = window
         return window
     }

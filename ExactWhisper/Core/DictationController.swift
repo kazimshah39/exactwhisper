@@ -25,7 +25,6 @@ final class DictationController {
             let resolved: String?
             switch connection.kind {
             case .apple: resolved = requested ?? Locale.current.identifier(.bcp47)
-            case .whisper: resolved = requested.map { String($0.prefix { $0 != "-" }).lowercased() }
             case .api, .plugin, .connector: resolved = requested
             }
             guard let resolved else { return "\(label) · Automatic language" }
@@ -56,6 +55,7 @@ final class DictationController {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var expiry: Task<Void, Never>?
+    @ObservationIgnored private var retryingTakeID: UUID?
     @ObservationIgnored private var session: Session?
     @ObservationIgnored private var readOnly = false
     @ObservationIgnored private var permissionRequested = false
@@ -74,7 +74,12 @@ final class DictationController {
         }
     }
     private(set) var recovery: [RecoveryTake] = []
+    private(set) var recoveryRetryOverrides: [UUID: ModelChoice] = [:]
+    private(set) var recoveryBytes: Int64 = 0
+    private(set) var recoveryMessage: String?
+    var recoveryPreferences: RecoveryPreferences { settings.recoveryPreferences ?? .init() }
     private(set) var lastResult: String?
+    let history: DictationHistory
     private(set) var busy = false
     private(set) var changingModelStorage = false
     private(set) var downloadingPluginModel = false
@@ -90,6 +95,7 @@ final class DictationController {
     init(files: AppFiles = .live()) {
         self.files = files
         self.recoveryStore = RecoveryStore(folder: files.recovery)
+        self.history = DictationHistory(folder: files.root.appendingPathComponent("History", isDirectory: true))
         let appID = Bundle.main.bundleIdentifier ?? "com.kazim.exactwhisper"
         let tokens = Tokens(service: appID)
         self.tokens = tokens
@@ -127,6 +133,7 @@ final class DictationController {
                 "Settings or local storage couldn’t be opened. Existing files were left untouched."
         }
         refreshRecovery()
+        history.refresh()
         refreshBindings()
         network.pathUpdateHandler = { [weak self] path in
             let unavailable = path.status == .unsatisfied
@@ -135,9 +142,12 @@ final class DictationController {
         network.start(queue: DispatchQueue(label: "ExactWhisper.BackupReachability"))
     }
 
-    deinit { network.cancel() }
+    deinit {
+        expiry?.cancel()
+        network.cancel()
+    }
 
-    private var engines: [EngineConnection] { [.apple, .whisper] + settings.connections }
+    private var engines: [EngineConnection] { [.apple] + settings.connections }
     var connectorProfiles: [EngineConnection] { settings.connections.filter { $0.kind == .connector } }
     var compatiblePlugin: EngineConnection? { settings.connections.first { $0.officialPlugin == .compatible } }
     var microphoneAuthorized: Bool { Microphone.authorized || fixture != nil }
@@ -376,24 +386,24 @@ final class DictationController {
         }
     }
 
-    func changeModelStorage(_ choice: ModelChoice, appleLanguage: String?) async throws {
+    func removePluginModel(_ choice: ModelChoice) async throws {
+        guard let model = engine(for: choice)?.officialPlugin?.localModel(choice.model) else {
+            throw EngineError("This model is no longer available.")
+        }
+        try await withModelStorageChange { try await officialModels.remove(model) }
+    }
+
+    func releaseAppleLanguage(_ language: String) async throws {
+        try await withModelStorageChange { try await LocalSpeech.releaseLanguage(language) }
+    }
+
+    private func withModelStorageChange(_ action: () async throws -> Void) async throws {
         guard !busy, !changingModelStorage, !downloadingPluginModel else {
-            throw EngineError("Wait for dictation or model work to finish before removing the download.")
+            throw EngineError("Wait for dictation or model work to finish, then try again.")
         }
         changingModelStorage = true
         defer { changingModelStorage = false }
-        if choice == .whisper { try await WhisperSpeech.removeDownload() }
-        else if choice.connectionID == EngineConnection.apple.id, let appleLanguage {
-            try await LocalSpeech.releaseLanguage(appleLanguage)
-        } else if let model = engine(for: choice)?.officialPlugin?.localModel(choice.model) {
-            try await officialModels.remove(model)
-        }
-    }
-
-    private func legacyWhisperStatus(_ request: EngineRequest) async -> ModelStatus {
-        let status = await WhisperSpeech.status(request)
-        if status.isReadyOffline || status == .unknown { return status }
-        return .unavailable(language: request.language, reason: "The old Whisper model is unavailable. Choose an engine in Plugins → Discover.")
+        try await action()
     }
 
     private func pluginModelStatus(_ connection: EngineConnection, modelID: String, language: String?,
@@ -449,20 +459,16 @@ final class DictationController {
         !RemotePermission.permits(shortcut.primaryPermission, route: shortcut.primary, destination: engine(for: shortcut.primary)?.destination)
     }
 
-    func canRetryOriginal(_ take: RecoveryTake) -> Bool {
-        let shortcut = take.shortcut
-        guard let connection = engine(for: shortcut.primary) else { return false }
-        // Revocation, changing engines, or removing a workflow also ends its standing approval.
-        let current = settings.shortcuts.first { $0.id == shortcut.id && $0.primary == shortcut.primary }
-        return RemotePermission.permitsRetry(shortcut.primaryPermission, current: current?.primaryPermission,
-                                             route: shortcut.primary, destination: connection.destination)
+    private func standingRecoveryPermission(for take: RecoveryTake, choice: ModelChoice,
+                                            destination: String?) -> RemotePermission? {
+        let current = settings.shortcuts.first { $0.id == take.shortcut.id }
+        return RemotePermission.recoveryPermission(for: choice, destination: destination, original: take.shortcut, current: current)
     }
 
-    func choices(retaining saved: ModelChoice? = nil) -> [ModelChoice] {
+    func choices() -> [ModelChoice] {
         let hasConnector = compatiblePlugin != nil
         return engines.filter { $0.kind != .connector || hasConnector }
             .flatMap { engine in engine.models.map { ModelChoice(connectionID: engine.id, model: $0) } }
-            .filter { $0 != .whisper || $0 == saved }
     }
 
     func prepare(_ choice: ModelChoice, language: String?, checksLanguage: Bool = true,
@@ -471,7 +477,6 @@ final class DictationController {
         let request = EngineRequest(audioURL: files.newRecording(), model: choice.model, language: language)
         switch connection.kind {
         case .apple: try await LocalSpeech.prepare(request, onStatus: onStatus)
-        case .whisper: throw EngineError("New Whisper downloads are no longer offered. Choose a local plugin in Discover.")
         case .plugin:
             guard let plugin = connection.officialPlugin, plugin.isLocal else { return }
             guard let model = plugin.localModel(choice.model) else { throw EngineError("This model is unavailable in this build.") }
@@ -491,8 +496,7 @@ final class DictationController {
         }
         let request = EngineRequest(audioURL: files.newRecording(), model: choice.model, language: language)
         return switch connection.kind {
-        case .apple: await LocalSpeech.status(request)
-        case .whisper: await legacyWhisperStatus(request)
+        case .apple: checksLanguage ? await LocalSpeech.status(request) : await LocalSpeech.anyReadyLanguageStatus(model: choice.model)
         case .plugin: await pluginModelStatus(connection, modelID: choice.model, language: language, checksLanguage: checksLanguage)
         case .api, .connector: .configured
         }
@@ -504,6 +508,12 @@ final class DictationController {
         guard let lastResult else { show("No dictation yet", "Record something first."); return }
         TextInsertion.explicitCopy(lastResult)
         show("Copied", "The last dictation is on your clipboard.")
+    }
+
+    private func recordResult(_ text: String, route: Route) {
+        guard !text.isEmpty else { return }
+        lastResult = text
+        history.record(text, engine: route.label)
     }
 
     private func updateEscape() {
@@ -537,39 +547,79 @@ final class DictationController {
         }
     }
 
+    func updateRecovery(_ updatePreferences: (inout RecoveryPreferences) -> Void) {
+        guard !busy else { return }
+        var preferences = recoveryPreferences
+        updatePreferences(&preferences)
+        guard preferences != recoveryPreferences else { return }
+        update { $0.recoveryPreferences = preferences }
+        if recoveryPreferences == preferences { refreshRecovery() }
+    }
+
     func refreshRecovery() {
         guard !readOnly else { return }
         expiry?.cancel()
         do {
-            recovery = try recoveryStore.list()
-            if let deadline = recovery.map(\.expiresAt).min() {
-                expiry = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow) + 0.05))
-                    if !Task.isCancelled { self?.refreshRecovery() }
-                }
+            let retention = recoveryPreferences.retention
+            let items = try recoveryStore.list(retention: retention, protecting: retryingTakeID)
+            recovery = items.map(\.take)
+            if !recoveryRetryOverrides.isEmpty {
+                let retained = Set(recovery.map(\.id))
+                recoveryRetryOverrides = recoveryRetryOverrides.filter { retained.contains($0.key) }
             }
-        } catch { settingsMessage = "Recovery couldn’t be opened." }
+            recoveryBytes = items.reduce(0) { $0 + $1.bytes }
+            recoveryMessage = nil
+            if let deadline = recovery.lazy.filter({ $0.id != self.retryingTakeID })
+                .compactMap({ retention.expiration(of: $0.createdAt) }).min() {
+                scheduleRecoveryRefresh(after: max(0, deadline.timeIntervalSinceNow) + 0.05)
+            }
+        } catch {
+            recoveryMessage = "Recovery couldn’t be refreshed. Try again."
+            scheduleRecoveryRefresh(after: 60)
+        }
     }
 
-    func discard(_ take: RecoveryTake) {
+    private func scheduleRecoveryRefresh(after seconds: TimeInterval) {
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            self?.refreshRecovery()
+        }
+    }
+
+    func discardRecovery(_ takes: [RecoveryTake]) {
         guard !busy else { return }
-        do { try recoveryStore.discard(take); refreshRecovery() }
-        catch { settingsMessage = "Couldn’t discard this recording." }
+        var failed = false
+        for take in takes where recovery.contains(where: { $0.id == take.id }) {
+            do { try recoveryStore.discard(take) }
+            catch { failed = true }
+        }
+        refreshRecovery()
+        if failed { recoveryMessage = "Some recordings couldn’t be discarded. Try again." }
     }
 
-    func retry(_ take: RecoveryTake) {
-        retry(take, using: nil, permission: nil, language: take.shortcut.language)
+    func preferredRetryChoice(for take: RecoveryTake) -> ModelChoice {
+        recoveryRetryOverrides[take.id] ?? recoveryPreferences.preferredEngine(original: take.shortcut.primary)
     }
 
-    func retry(_ take: RecoveryTake, using alternative: ModelChoice?, permission: RemotePermission?, language: String?) {
+    func setRetryOverride(_ choice: ModelChoice?, for take: RecoveryTake) {
+        guard recovery.contains(where: { $0.id == take.id }) else { return }
+        recoveryRetryOverrides[take.id] = choice
+    }
+
+    func canRetryDirectly(_ take: RecoveryTake, using choice: ModelChoice) -> Bool {
+        guard let connection = engine(for: choice) else { return false }
+        return RemotePermission.permits(standingRecoveryPermission(for: take, choice: choice, destination: connection.destination),
+                                        route: choice, destination: connection.destination)
+    }
+
+    func retry(_ take: RecoveryTake, using choice: ModelChoice, permission: RemotePermission? = nil, language: String?) {
         guard !busy, !changingModelStorage else { return }
         refreshRecovery()
-        guard recovery.contains(where: { $0.id == take.id }) else {
+        guard recoveryMessage == nil, recovery.contains(where: { $0.id == take.id }) else {
             show("Recording unavailable", "This recording has expired or was removed."); return
         }
-        let choice = alternative ?? take.shortcut.primary
-        let permission = alternative == nil ? take.shortcut.primaryPermission : permission
-        guard alternative != nil || canRetryOriginal(take), let route = approvedRoute(choice, permission: permission) else {
+        let standing = standingRecoveryPermission(for: take, choice: choice, destination: engine(for: choice)?.destination)
+        guard let route = approvedRoute(choice, permission: permission ?? standing) else {
             show("Choose an engine", "Select an available engine to retry this recording."); return
         }
         if let problem = route.connection.officialPlugin?.localModel(choice.model)?.languageProblem(language) {
@@ -577,11 +627,17 @@ final class DictationController {
         }
         let audio = recoveryStore.audio(for: take)
         let dictionary = settings.dictionary
+        retryingTakeID = take.id
         busy = true
         show("Retrying saved recording…", route.label, phase: .processing, engine: route.display(for: language))
         task = Task { [weak self] in
             guard let self else { return }
-            defer { self.busy = false; self.task = nil; self.refreshRecovery() }
+            defer {
+                self.retryingTakeID = nil
+                self.busy = false
+                self.task = nil
+                self.refreshRecovery()
+            }
             do {
                 try Task.checkCancellation()
                 let raw = try await self.transcribe(route, audio: audio, language: language)
@@ -589,13 +645,16 @@ final class DictationController {
                 var shortcut = take.shortcut
                 shortcut.language = language
                 let corrected = self.format(raw, with: shortcut, library: dictionary)
-                let rawEmpty = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                if !corrected.isEmpty { self.lastResult = corrected }
+                guard !corrected.isEmpty else {
+                    self.show("No text recovered", "The recording was not discarded. Try a different engine or language.")
+                    return
+                }
+                self.recordResult(corrected, route: route)
                 do {
                     try self.recoveryStore.discard(take)
-                    if rawEmpty { self.show("No speech heard", "The recovered recording had no speech.") }
-                    else if corrected.isEmpty { self.show("Nothing to paste", "The dictionary removed the text.") }
-                    else { self.show("Recovered", "The transcription is available in Last Result.") }
+                    self.show("Recovered", self.history.entries.first?.text == corrected && self.history.message == nil
+                              ? "The text is available in History or with Paste Last Dictation."
+                              : "Use Paste Last Dictation or Copy Last Dictation in General.")
                 } catch {
                     self.show("Couldn’t remove saved audio", "Use Discard in Recovery to remove the recording.")
                 }
@@ -687,12 +746,11 @@ final class DictationController {
             session = next
             busy = true
             recording = true
-            if primary.connection.isLocalModel {
+            if primary.connection.kind == .apple {
                 let request = EngineRequest(audioURL: next.recording, model: primary.choice.model, language: shortcut.language)
                 preparation = Task {
                     // Resolve assets off the hotkey path, without downloading anything.
-                    if primary.connection.kind == .apple { _ = await LocalSpeech.status(request) }
-                    else { _ = await WhisperSpeech.status(request) }
+                    _ = await LocalSpeech.status(request)
                 }
             }
             event("recording", ["route": primary.label, "targetCaptured": target != nil, "ms": milliseconds(since: next.started)])
@@ -747,7 +805,7 @@ final class DictationController {
                     self.event("emptyResult")
                     return
                 }
-                self.lastResult = text
+                self.recordResult(text, route: result.route)
                 var inserted = false
                 if let target {
                     self.notice = Notice(label: "Inserting dictation", message: "", phase: .inserting, engine: self.notice?.engine)
@@ -755,7 +813,8 @@ final class DictationController {
                 }
                 // A result without a safe destination stays in memory without a notice.
                 self.notice = nil
-                self.event("result", ["route": result.route, "text": text, "inserted": inserted, "ms": self.milliseconds(since: released)])
+                let routeLabel = result.route.label + (result.usedBackup ? " (backup)" : "")
+                self.event("result", ["route": routeLabel, "text": text, "inserted": inserted, "ms": self.milliseconds(since: released)])
             } catch {
                 if Task.isCancelled || error is CancellationError {
                     self.notice = nil
@@ -763,16 +822,21 @@ final class DictationController {
                     return
                 }
                 do {
-                    _ = try self.recoveryStore.save(current.recording, shortcut: current.shortcut, routeName: current.primary.label)
+                    _ = try self.recoveryStore.save(current.recording, shortcut: current.shortcut, routeName: current.primary.label,
+                                                    preferences: self.recoveryPreferences)
                     self.refreshRecovery()
                     self.show("Recording saved in Recovery", "\(self.notice?.engine ?? current.primary.label): \(error.localizedDescription)")
                     self.event("saved", ["count": self.recovery.count])
-                } catch { self.show("Recording wasn’t saved", error.localizedDescription); self.event("notSaved") }
+                } catch let saveError {
+                    self.refreshRecovery()
+                    self.show("Recording wasn’t saved", "\(error.localizedDescription) \(saveError.localizedDescription)")
+                    self.event("notSaved")
+                }
             }
         }
     }
 
-    private func transcribeSession(_ session: Session) async throws -> (raw: String, route: String) {
+    private func transcribeSession(_ session: Session) async throws -> (raw: String, route: Route, usedBackup: Bool) {
         let activeShortcut = settings.shortcuts.first { $0.id == session.shortcut.id }
         // Revoking remote permission also protects a recording that is still in progress.
         // We never silently substitute a route that was edited after key-down.
@@ -787,7 +851,7 @@ final class DictationController {
                 throw EngineError("The primary engine isn’t available.")
             }
             let result = try await transcribe(session.primary, audio: session.recording, language: session.shortcut.language)
-            return (result, session.primary.label)
+            return (result, session.primary, false)
         } catch is CancellationError { throw CancellationError() }
         catch {
             try Task.checkCancellation()
@@ -801,7 +865,7 @@ final class DictationController {
             show("Trying \(backup.label)", primaryFailure, phase: .fallback, engine: backup.display(for: session.shortcut.language))
             event("fallback", ["route": backup.label])
             let result = try await transcribe(backup, audio: session.recording, language: session.shortcut.language)
-            return (result, backup.label + " (backup)")
+            return (result, backup, true)
         }
     }
 
@@ -856,7 +920,6 @@ final class DictationController {
         let request = EngineRequest(audioURL: audio, model: route.choice.model, language: language)
         switch route.connection.kind {
         case .apple: return try await LocalSpeech.transcribe(request)
-        case .whisper: return try await WhisperSpeech.transcribe(request)
         case .plugin:
             guard let manifest = route.connection.manifest else { throw EngineError("The plugin is unavailable.") }
             if let plugin = route.connection.officialPlugin, plugin.isLocal {

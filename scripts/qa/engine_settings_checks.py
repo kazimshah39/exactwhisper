@@ -51,7 +51,8 @@ def fixture(extra=()):
 
 def wait_for_launch():
     qa.wait(lambda: 'ExactWhisper Settings' in qa.tool('windows', qa.ID, check=False), 'QA Settings missing')
-    see('settings.section.engines')
+    page = see('settings.section.workflows', 'settings.section.plugins')
+    assert 'settings.section.engines' not in page, page
 
 
 def launch():
@@ -68,11 +69,6 @@ def assignments_and_current():
     saved['shortcuts'][1]['enabled'] = False
     write_settings(saved)
     launch()
-    press('settings.section.engines')
-    current = see('Apple Speech', 'Standard', 'Extended Languages', 'Whisper', 'Fixed Reply Sample · fixed-reply')
-    assert current.count('Ready offline') >= 2
-    for removed in ('Apple QA', 'Fixed QA', 'Edit Workflow', 'Primary for', 'Backup for', 'Not assigned', 'Current dictation', 'Custom connections'):
-        assert removed not in current, current
     press('settings.section.workflows')
     see('Dictation shortcuts', 'Apple Speech · Standard')
     assert 'Current dictation' not in tree()
@@ -83,7 +79,7 @@ def assignments_and_current():
     qa.event('result', now)
     qa.wait(lambda: 'Current dictation' not in tree(), 'Live status stayed visible')
     press('Edit Apple QA')
-    see('workflow.primary', 'Save Workflow')
+    see('workflow.primary', 'Ready offline', 'Save Workflow')
     choose('workflow.language', 'Turkish')
     see('Turkish', 'Unavailable', 'Choose a different model or language.', 'Save Disabled')
     assert 'Save Workflow' not in tree() and settings() == saved
@@ -101,7 +97,7 @@ def assignments_and_current():
     qa.activate(qa.ID)
     qa.tool('click', qa.ID, 'Apple QA')
     qa.wait(lambda: not settings()['shortcuts'][0]['enabled'], 'The enabled workflow did not turn off')
-    print('Engines is limited to engines and setup. Workflows retains assignments, language, live/idle, backup, readiness and stable IDs.')
+    print('Workflows owns assignments, language, live status, backup, and Apple Speech readiness.')
 
 
 def active_backup():
@@ -134,35 +130,6 @@ def active_backup():
             server.wait(timeout=5)
 
 
-def missing_model():
-    qa.stop()
-    model = qa.FILES / 'Models/Whisper/ggml-small.bin'
-    held = model.with_suffix('.engines-qa-backup')
-    assert not held.exists(), 'Restore the previous QA cache before running this check'
-    had_model = model.is_file()
-    if had_model:
-        model.rename(held)
-    try:
-        saved = fixture()
-        whisper = seed.choice('718EA428-8F3C-4A06-A00A-000000000002', 'small')
-        saved['shortcuts'][1]['primary'] = whisper
-        write_settings(saved)
-        launch()
-        press('settings.section.workflows')
-        see('The old Whisper model is unavailable.')
-        press('Edit Fixed QA')
-        editor = see('Whisper · Small (multilingual)', 'The old Whisper model is unavailable.', 'Save Disabled')
-        assert 'model.download.small' not in editor and 'Retry Download' not in editor
-        press('Save Disabled')
-        qa.wait(lambda: not settings()['shortcuts'][1]['enabled'], 'The workflow was not saved disabled')
-        assert settings()['shortcuts'][1]['primary'] == whisper and not model.exists()
-        print('Missing cached Whisper remains visible on its saved workflow, with no download action.')
-    finally:
-        qa.stop()
-        if had_model:
-            held.rename(model)
-
-
 if __name__ == '__main__':
     qa.EVIDENCE = QA_ENV / 'events'
     qa.EVIDENCE.mkdir(parents=True, exist_ok=True)
@@ -171,11 +138,8 @@ if __name__ == '__main__':
     try:
         if '--backup-only' in sys.argv:
             active_backup()
-        elif '--assignments-only' in sys.argv:
-            assignments_and_current()
         else:
             assignments_and_current()
-            missing_model()
     finally:
         qa.stop()
         if previous is None:

@@ -2,22 +2,8 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// Runs existing workflows with a verified cached model. No model downloads.
+/// Standalone comparison for the speech benchmark, not an app engine.
 enum WhisperSpeech {
-    private static let installation = Installation(
-        executable: URL(fileURLWithPath: "/opt/homebrew/opt/whisper.cpp/bin/whisper-cli"), modelURL: liveModelURL)
-
-    private static var liveModelURL: URL {
-        let appID = Bundle.main.bundleIdentifier ?? "com.kazim.exactwhisper"
-        return URL.applicationSupportDirectory.appending(path: appID, directoryHint: .isDirectory)
-            .appending(path: "Models/Whisper/ggml-small.bin", directoryHint: .notDirectory)
-    }
-
-    static func status(_ request: EngineRequest) async -> ModelStatus { await installation.status(request) }
-    static func transcribe(_ request: EngineRequest) async throws -> String { try await installation.transcribe(request) }
-
-    static func hasDownload() async -> Bool { await installation.hasDownload() }
-    static func removeDownload() async throws { try await installation.removeDownload() }
 
     actor Installation {
         private static let missingTool = EngineError("Install the local Whisper tool first: brew install whisper.cpp")
@@ -32,8 +18,6 @@ enum WhisperSpeech {
             self.executable = executable
             self.modelURL = modelURL
         }
-
-        func hasDownload() -> Bool { FileManager.default.fileExists(atPath: modelURL.path) }
 
         func removeDownload() throws {
             guard readers == 0 else { throw EngineError("Wait for Whisper to finish before removing its download.") }

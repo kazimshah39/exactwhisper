@@ -6,8 +6,10 @@ struct PluginArtwork: View {
     let network: Bool
     var size: CGFloat = 46
     var experimentalCodex = false
+    var builtInSpeech = false
 
     var tint: Color {
+        if builtInSpeech { return .blue }
         if experimentalCodex { return .purple }
         return switch official {
         case .cohere: .teal
@@ -21,6 +23,7 @@ struct PluginArtwork: View {
     private static let codexMark = NSImage(named: "CodexDictationMark")
 
     private var symbol: String {
+        if builtInSpeech { return "waveform" }
         if experimentalCodex { return "terminal" }
         return switch official {
         case .cohere: "waveform"
@@ -144,7 +147,7 @@ struct PluginDetailHeader: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 14) {
                 PluginArtwork(official: artwork.official, network: artwork.network, size: 60,
-                              experimentalCodex: artwork.experimentalCodex)
+                              experimentalCodex: artwork.experimentalCodex, builtInSpeech: artwork.builtInSpeech)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.title.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)
                         .help(name).accessibilityAddTraits(.isHeader).accessibilityIdentifier("plugins.detail.title")

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Share model work across Settings views. A Whisper file serves all languages;
-/// Apple Speech requests are tracked by model and resolved locale.
+/// Share model work across Settings views. Plugin files serve all languages;
+/// Apple Speech downloads are tracked by model and resolved locale.
 @MainActor @Observable
 final class ModelReadiness {
     struct Selection: Hashable, Identifiable {
@@ -27,14 +27,17 @@ final class ModelReadiness {
     @ObservationIgnored private var checks: [Selection: UUID] = [:]
     private var operations: [Selection: Operation] = [:]
     @ObservationIgnored private var failures: [Selection: ModelStatus] = [:]
-    private var reservedAppleLanguages: Set<String> = []
-    private var hasWhisperDownload = false
-    var legacyWhisperDownloadExists: Bool { hasWhisperDownload }
-    private var removing: Selection?
+    private(set) var reservedAppleLanguages: Set<String> = []
+    private var removing: Removal?
+
+    private enum Removal {
+        case plugin(ModelChoice)
+        case appleLanguage
+    }
     @ObservationIgnored private var storageRevision = 0
 
     private func asset(_ selection: Selection) -> Selection {
-        if selection.choice == .whisper || selection.isPluginModel { return .init(choice: selection.choice, language: nil) }
+        if selection.isPluginModel { return .init(choice: selection.choice, language: nil) }
         if selection.isApple, let language = statuses[selection]?.language {
             return .init(choice: selection.choice, language: language)
         }
@@ -62,15 +65,13 @@ final class ModelReadiness {
         }
     }
 
-    func watchStorage() async {
+    func watchAppleLanguages() async {
         while !Task.isCancelled {
             let revision = storageRevision
             let reservations = await LocalSpeech.reservedLanguageTags()
-            let whisper = await WhisperSpeech.hasDownload()
             guard !Task.isCancelled else { return }
             if revision == storageRevision, removing == nil {
                 reservedAppleLanguages = reservations
-                hasWhisperDownload = whisper
             }
             try? await Task.sleep(for: .seconds(3))
         }
@@ -107,13 +108,17 @@ final class ModelReadiness {
 
     private func isChanging(_ selection: Selection) -> Bool {
         if operation(selection) != nil { return true }
-        guard let removing else { return false }
-        return selection.choice == removing.choice || (selection.isApple && removing.isApple)
+        return switch removing {
+        case .plugin(let choice): selection.choice == choice
+        case .appleLanguage: selection.isApple
+        case nil: false
+        }
     }
 
     func canStartDownload(_ selection: Selection) -> Bool {
         status(selection).canDownload && !isChanging(selection) &&
-            (!selection.isPluginModel || (removing == nil && !operations.keys.contains(where: \.isPluginModel)))
+            (!selection.isPluginModel || (removing == nil && !operations.keys.contains(where: \.isPluginModel))) &&
+            (!selection.isApple || (removing == nil && !operations.keys.contains(where: \.isApple)))
     }
 
     func canCancel(_ selection: Selection) -> Bool {
@@ -168,32 +173,42 @@ final class ModelReadiness {
     }
 
     func removalTitle(_ selection: Selection) -> String? {
-        guard !isChanging(selection), operations.isEmpty, removing == nil else { return nil }
-        if selection.choice == .whisper, hasWhisperDownload || status(selection).isReadyOffline {
-            return "Remove Download…"
-        }
-        if selection.isPluginModel, status(selection).isReadyOffline { return "Remove Download…" }
-        if selection.isApple, !status(selection).showsDownloadActivity,
-           let locale = status(selection).language, reservedAppleLanguages.contains(locale) {
-            return "Release Apple Speech Language…"
-        }
-        return nil
+        guard selection.isPluginModel, status(selection).isReadyOffline, canChangeStorage else { return nil }
+        return "Remove Download…"
+    }
+
+    private var canChangeStorage: Bool { operations.isEmpty && removing == nil }
+
+    func canReleaseAppleLanguage(_ language: String) -> Bool {
+        canChangeStorage && reservedAppleLanguages.contains(language)
     }
 
     func remove(_ selection: Selection, controller: DictationController) async throws {
-        guard removalTitle(selection) != nil, removing == nil, operations.isEmpty else {
+        guard removalTitle(selection) != nil else {
             throw EngineError("Wait for model work to finish and try again.")
         }
-        let language = status(selection).language
-        removing = selection
+        removing = .plugin(selection.choice)
         storageRevision &+= 1
         defer { removing = nil; storageRevision &+= 1 }
-        try await controller.changeModelStorage(selection.choice, appleLanguage: language)
-        invalidateStatuses(for: selection, language: language)
+        try await controller.removePluginModel(selection.choice)
+        invalidateStatuses(for: selection, language: nil)
         let state = await controller.modelStatus(selection.choice, language: selection.language, checksLanguage: selection.checksLanguage)
         store(state, selection: selection)
-        if selection.choice == .whisper { hasWhisperDownload = false }
-        else { reservedAppleLanguages = await LocalSpeech.reservedLanguageTags() }
+    }
+
+    func releaseAppleLanguage(_ language: String, controller: DictationController) async throws {
+        guard canReleaseAppleLanguage(language) else {
+            throw EngineError("Wait for model work to finish, or check whether this language is still reserved.")
+        }
+        removing = .appleLanguage
+        storageRevision &+= 1
+        defer { removing = nil; storageRevision &+= 1 }
+        try await controller.releaseAppleLanguage(language)
+        // Reservations are shared by both Apple models. Refresh any cached Apple status.
+        for key in Set(statuses.keys).union(checks.keys).union(failures.keys) where key.isApple {
+            statuses[key] = nil; checks[key] = nil; failures[key] = nil
+        }
+        reservedAppleLanguages = await LocalSpeech.reservedLanguageTags()
     }
 
     private func invalidateStatuses(for selection: Selection, language: String?) {
@@ -231,6 +246,7 @@ struct ModelDownloadAction: View {
     let readiness: ModelReadiness
     let selection: ModelReadiness.Selection
     var prominent = false
+    var setupLabel: String?
 
     var body: some View {
         let status = readiness.status(selection)
@@ -240,7 +256,9 @@ struct ModelDownloadAction: View {
                 .accessibilityLabel("Cancel Download for \(name)")
                 .accessibilityIdentifier("model.cancel.\(selection.choice.model)")
         } else if status.canDownload {
-            if prominent {
+            if let setupLabel {
+                downloadButton(setupLabel, name: name).buttonStyle(.borderedProminent)
+            } else if prominent {
                 let title = switch status {
                 case .downloadFailed: "Retry Download"
                 default: "Download Model"

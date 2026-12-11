@@ -2,6 +2,62 @@ import Foundation
 
 @main
 struct ProfileMigrationChecks {
+    private static func checkRecovery(in root: URL, using sample: URL) throws {
+        let fm = FileManager.default
+        let folder = root.appending(path: "recovery-policy", directoryHint: .isDirectory)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let queue = RecoveryStore(folder: folder, byteLimit: 9)
+        let now = Date(timeIntervalSinceReferenceDate: 20_000_000)
+        let shortcut = DictationShortcut.initial
+        var policy = RecoveryPreferences()
+        precondition(policy.countLimit == 20 && policy.retention == .day && policy.whenFull == .keepExisting)
+        precondition(policy.preferredEngine(original: shortcut.primary) == shortcut.primary)
+        policy.retryEngine = .appleExtended
+        precondition(policy.preferredEngine(original: shortcut.primary) == .appleExtended)
+        policy.maximumRecordings = 200
+        precondition(policy.countLimit == 100)
+        policy.maximumRecordings = 2
+
+        func save(_ offset: TimeInterval) throws -> RecoveryTake {
+            try queue.save(sample, shortcut: shortcut, routeName: "Fixture", preferences: policy, now: now.addingTimeInterval(offset))
+        }
+        func expectRefusal(_ message: String) throws {
+            do { _ = try save(20); fatalError("Expected Recovery to refuse this save") }
+            catch let error as EngineError { precondition(error.message.contains(message), error.message) }
+        }
+        let first = try save(0)
+        let second = try save(1)
+        try expectRefusal("full")
+        precondition(fm.fileExists(atPath: queue.audio(for: first).path))
+        precondition(fm.fileExists(atPath: queue.audio(for: second).path))
+        policy.whenFull = .replaceOldest
+        let third = try save(2)
+        let replaced = try queue.list(now: now.addingTimeInterval(2))
+        precondition(replaced.map(\.take) == [third, second] && replaced.reduce(0) { $0 + $1.bytes } == 6)
+        precondition(!fm.fileExists(atPath: queue.audio(for: first).path))
+
+        policy.maximumRecordings = 10
+        _ = try save(3)
+        policy.whenFull = .keepExisting
+        try expectRefusal("storage limit")
+        policy.whenFull = .replaceOldest
+        let newest = try save(4)
+        precondition(!fm.fileExists(atPath: queue.audio(for: second).path))
+        let future = now.addingTimeInterval(30 * 86_400)
+        let indefinite = try queue.list(retention: .untilDiscarded, now: future)
+        precondition(indefinite.count == 3)
+        let protective = try queue.list(retention: .hour, protecting: newest.id, now: future)
+        precondition(protective.map(\.take) == [newest])
+        let expired = try queue.list(retention: .hour, now: future)
+        precondition(expired.isEmpty && !fm.fileExists(atPath: queue.audio(for: newest).path))
+
+        policy.retention = .month
+        let settings = AppSettings(recoveryPreferences: policy)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        precondition(decoded.recoveryPreferences == policy)
+        print("Recovery checks passed: defaults, saved preferences, capacity, disk cap, opt-in replacement, and expiry.")
+    }
+
     static func main() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appending(path: "profile-check-\(UUID())", directoryHint: .isDirectory)
@@ -37,12 +93,13 @@ struct ProfileMigrationChecks {
 
         let sample = source.newRecording()
         try Data([4, 5, 6]).write(to: sample)
+        try checkRecovery(in: root, using: sample)
         let originalRecovery = RecoveryStore(folder: source.recovery)
         let now = Date(timeIntervalSinceReferenceDate: 20_000_000)
         let retained = try originalRecovery.save(sample, shortcut: settings.shortcuts[0], routeName: "Fixture",
             now: now.addingTimeInterval(-5))
         let expired = try originalRecovery.save(sample, shortcut: settings.shortcuts[0], routeName: "Fixture",
-            now: now.addingTimeInterval(-RecoveryStore.lifetime - 10))
+            now: now.addingTimeInterval(-86_410))
         let models = source.root.appending(path: "Models/Plugins/fixture")
         try fm.createDirectory(at: models, withIntermediateDirectories: true)
         try Data([7]).write(to: models.appending(path: "model.bin"))
@@ -85,7 +142,7 @@ struct ProfileMigrationChecks {
         let sourceSettings = try Data(contentsOf: source.settings)
         precondition(sourceSettings == settingsBytes)
         let newRecovery = RecoveryStore(folder: target.recovery)
-        let retainedTakes = try newRecovery.list(now: now)
+        let retainedTakes = try newRecovery.list(now: now).map(\.take)
         precondition(retainedTakes == [retained] && fm.fileExists(atPath: originalRecovery.audio(for: expired).path))
         let remainingWork = try fm.contentsOfDirectory(atPath: target.working.path)
         precondition(remainingWork.isEmpty)

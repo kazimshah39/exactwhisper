@@ -29,6 +29,11 @@ struct RemotePermissionChecks {
         shortcut.primaryPermission = approval
         let saved = try JSONDecoder().decode(DictationShortcut.self, from: JSONEncoder().encode(shortcut))
         precondition(saved.primaryPermission == approval && saved.backupPermission == nil)
-        print("Routing checks passed: local consent-free, exact remote approval, revoked and changed destinations, and saved consent.")
+        precondition(RemotePermission.recoveryPermission(for: route, destination: destination, original: shortcut, current: shortcut) == approval)
+        precondition(RemotePermission.recoveryPermission(for: otherModel, destination: destination, original: shortcut, current: shortcut) == nil)
+        precondition(RemotePermission.recoveryPermission(for: route, destination: changedDestination, original: shortcut, current: shortcut) == nil)
+        precondition(RemotePermission.recoveryPermission(for: route, destination: destination, original: shortcut, current: original) == nil)
+        precondition(RemotePermission.recoveryPermission(for: route, destination: destination, original: shortcut, current: nil) == nil)
+        print("Routing checks passed: local consent-free, exact remote approval, revoked and changed destinations, and Recovery approval scope.")
     }
 }

@@ -20,6 +20,7 @@ final class PluginStoreState {
     enum Detail {
         case listing(PluginCatalogEntry)
         case installed(UUID)
+        case appleSpeech
     }
 
     enum StoreTab: String, CaseIterable {
@@ -255,6 +256,7 @@ struct PluginsSettingsView: View {
         switch detail {
         case .listing(let entry): moveFocus(to: .card(entry.id))
         case .installed(let id): moveFocus(to: .card(id))
+        case .appleSpeech: moveFocus(to: .card(EngineConnection.apple.id))
         }
     }
 
@@ -292,10 +294,12 @@ struct PluginsSettingsView: View {
                         .accessibilityIdentifier("plugins.installFromFile")
                         .help("Review a trusted speech plugin manifest from this Mac.")
                 }
-                if plugins.isEmpty {
-                    card { Text("No speech plugins installed.").foregroundStyle(.secondary) }
-                }
                 LazyVGrid(columns: columns, spacing: 12) {
+                    PluginStoreCard(name: "Apple Speech", byline: "Provided by macOS", summary: AppleSpeechSetup.summary,
+                                    artwork: AppleSpeechSetup.artwork, badges: AppleSpeechSetup.badges,
+                                    footer: "Manage languages", status: nil) { openDetail(.appleSpeech) }
+                        .focused($focus, equals: .card(EngineConnection.apple.id))
+                        .accessibilityIdentifier("plugins.detail.appleSpeech")
                     ForEach(plugins) { connection in installedCard(connection) }
                 }
                 if !existingAPIs.isEmpty {
@@ -387,6 +391,9 @@ struct PluginsSettingsView: View {
         case .installed(let id):
             installed = controller.settings.connections.first { $0.id == id && $0.kind == .plugin }
             entry = installed.flatMap(listing(for:))
+        case .appleSpeech:
+            installed = nil
+            entry = nil
         }
         return VStack(spacing: 0) {
             HStack {
@@ -398,7 +405,9 @@ struct PluginsSettingsView: View {
                 Spacer()
             }.padding(.horizontal, 20).padding(.vertical, 12)
             Divider()
-            if let name = installed?.displayName ?? entry?.displayName {
+            if case .appleSpeech = detail {
+                AppleSpeechSetup(controller: controller, readiness: readiness)
+            } else if let name = installed?.displayName ?? entry?.displayName {
                 let art = installed.map(artwork(for:)) ?? entry.map(artwork(for:)) ?? .init(official: nil, network: false)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {

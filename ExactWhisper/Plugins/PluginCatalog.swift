@@ -4,6 +4,9 @@ import Foundation
 import Security
 
 struct PluginCatalogEntry: Decodable, Identifiable, Sendable {
+    // Never give an installed plugin the identity of a retired built-in route.
+    private static let retiredWhisperID = UUID(uuidString: "718EA428-8F3C-4A06-A00A-000000000002")!
+
     let id: UUID
     let name: String
     let author: String
@@ -53,7 +56,7 @@ struct PluginCatalogEntry: Decodable, Identifiable, Sendable {
     func validate() throws {
         let (major, minor, patch) = try Self.systemVersion(minimumMacOS)
         guard major >= 26, minor <= 99, patch <= 99,
-              id != EngineConnection.apple.id, id != EngineConnection.whisper.id,
+              id != EngineConnection.apple.id, id != Self.retiredWhisperID,
               SpeechRouteSupport.valid(name, maxBytes: 200), SpeechRouteSupport.valid(author, maxBytes: 160),
               SpeechRouteSupport.valid(summary, maxBytes: 500), SpeechRouteSupport.valid(requirements, maxBytes: 600),
               (1...32).contains(models.count), Set(models).count == models.count,

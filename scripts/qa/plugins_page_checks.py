@@ -37,7 +37,7 @@ def main():
         qa.tool('click', qa.ID, 'plugins.tab.installed')
         qa.wait(lambda: 'plugins.installFromFile' in qa_ui.dump(), 'Installed tab did not open')
         page = qa_ui.dump()
-        assert all(label in page for label in ('No speech plugins installed.', 'Existing API Connections',
+        assert all(label in page for label in ('plugins.detail.appleSpeech', 'Existing API Connections',
                                                'Primary QA API', 'plugins.developerOptions')), page
         assert not any(e['event'] == 'recording' for e in qa.events(start))
         qa_ui.section('engines')
@@ -83,7 +83,8 @@ def main():
         qa.wait(lambda: 'Affected workflows' in qa_ui.dump() and 'Fixed QA' in qa_ui.dump()
                 and 'Primary engine' in qa_ui.dump(), 'Removal did not name the affected shortcut and route')
         qa.tool('perform', qa.ID, 'plugins.confirmRemove')
-        qa.wait(lambda: 'No speech plugins installed.' in qa_ui.dump(), 'Installed section did not refresh')
+        qa.wait(lambda: detail not in qa_ui.dump() and 'plugins.detail.appleSpeech' in qa_ui.dump(),
+                'Installed section did not refresh')
         updated = json.loads(qa_ui.SETTINGS.read_text())
         assert updated['shortcuts'][1]['primary'] == route and len(updated['connections']) == 1
         qa_ui.section('workflows')
