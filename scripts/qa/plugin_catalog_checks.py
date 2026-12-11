@@ -69,50 +69,53 @@ def main():
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            subprocess.run(['open', '--env', f'SYLLAROUTE_QA_CATALOG_PORT={server.server_port}',
-                            '--env', f'SYLLAROUTE_QA_WAV={qa.VOICE}', '--env', f'SYLLAROUTE_QA_EVIDENCE={qa.EVIDENCE}', str(qa.APP)], check=True)
+            subprocess.run(['open', '--env', f'EXACTWHISPER_QA_CATALOG_PORT={server.server_port}',
+                            '--env', f'EXACTWHISPER_QA_WAV={qa.VOICE}', '--env', f'EXACTWHISPER_QA_EVIDENCE={qa.EVIDENCE}', str(qa.APP)], check=True)
             engine.wait_for_launch()
             engine.press('settings.section.plugins')
-            engine.see('The plugin catalog is unavailable.', 'Try Again', 'Install from File')
+            engine.see('The plugin catalog is unavailable.', 'catalog.retry')
             state['response'] = 'tampered'
-            engine.press('Try Again')
-            page = engine.see(SAMPLE, 'By Syllaroute sample', 'Models: fixed-reply', 'Review and install')
+            engine.press('catalog.retry')
+            detail = f"catalog.detail.{entry['id'].upper()}"
+            install = f"catalog.install.{entry['id'].upper()}"
+            page = engine.see(detail, SAMPLE, 'By ExactWhisper sample')
             assert 'Future macOS' not in page
             (OUT / 'discover.ax.txt').write_text(page)
-            review = f"catalog.review.{entry['id'].upper()}"
-            engine.press(review)
-            engine.see(f'Install {SAMPLE}?', 'Audio destination', 'No account')
+            engine.press(detail)
+            engine.see('plugins.detail.title', SAMPLE, 'fixed-reply', install, 'Audio destination', 'No server declared by the plugin', 'No account')
             assert requests == ['/catalog.json', '/catalog.json'], requests
-            engine.press('Cancel')
-            assert requests.count(asset_path) == 0 and not engine.settings()['connections']
-            engine.press(review)
-            engine.press('catalog.confirmInstall')
-            engine.see('failed verification', 'Nothing was installed')
+            assert not engine.settings()['connections']
+            engine.press(install)
+            engine.see('plugin.package.error', 'failed verification', 'Nothing was installed', install)
             assert not engine.settings()['connections'] and not list(catalog.glob('*'))
-            engine.press('Dismiss')
-            print('Offline retry, compatibility, review/cancel, and tampered bytes rejection passed.', flush=True)
+            engine.press('plugins.detail.back')
+            print('Offline retry, compatibility, review on detail, and tampered bytes rejection passed.', flush=True)
 
             state['response'] = 'wrong-signature'
             engine.press('settings.section.engines')
-            engine.see('Built-in')
+            engine.see('Apple Speech')
             engine.press('settings.section.plugins')
-            engine.see('Review and install')
-            engine.press(review)
-            engine.press('catalog.confirmInstall')
-            engine.see('publisher signature could not be verified')
+            engine.see(detail)
+            engine.press(detail)
+            engine.see(install)
+            engine.press(install)
+            engine.see('plugin.package.error', 'publisher signature could not be verified', install)
             assert not engine.settings()['connections'] and not list(catalog.glob('*'))
-            engine.press('Dismiss')
+            engine.press('plugins.detail.back')
             print('A matching hash with a valid Developer ID signature for the wrong identifier was rejected.', flush=True)
 
             state['response'] = 'valid'
             engine.press('settings.section.engines')
-            engine.see('Built-in')
+            engine.see('Apple Speech')
             engine.press('settings.section.plugins')
-            engine.see('Review and install')
-            engine.press(review)
+            engine.see(detail)
+            engine.press(detail)
+            engine.see(install)
             started = time.time()
-            engine.press('catalog.confirmInstall')
-            engine.see(f'Settings for {SAMPLE}', 'Catalog · 1.0.0')
+            engine.press(install)
+            engine.see('plugins.detail.title', f'Settings for {SAMPLE}', f"Catalog · {entry['version']}")
+            engine.press('plugins.detail.back')
+            engine.see('catalog.search', detail)
             persisted = engine.settings()
             plugin = persisted['connections'][0]
             binary = Path(plugin['manifest']['executable'])
@@ -124,15 +127,15 @@ def main():
             engine.press('settings.section.workflows')
             engine.press('Edit Apple QA')
             engine.choose('workflow.primary', f'{SAMPLE} · fixed-reply')
-            engine.see('Configured', 'Save Workflow')
+            engine.see('Save Workflow')
             engine.press('Save Workflow')
-            engine.see(f'Primary: {SAMPLE} · fixed-reply')
+            engine.see(f'{SAMPLE} · fixed-reply')
             qa.activate(qa.TEXT)
-            now = qa.key(18, hold=120)
+            now = qa.key(18, hold=420)
             qa.event('recording', now)
             qa.key(18, hold=120)
             outcome = qa.event('result', now)
-            assert outcome['text'] == 'Syllaroute catalog sample is working.' and SAMPLE in outcome['route'], outcome
+            assert outcome['text'] == 'ExactWhisper catalog sample is working.' and SAMPLE in outcome['route'], outcome
             if outcome['inserted']:
                 assert outcome['text'] in qa.text()
             else:
@@ -145,12 +148,18 @@ def main():
             qa.activate(qa.ID)
             state['response'] = 'offline'
             engine.press('settings.section.plugins')
-            engine.see('The plugin catalog is unavailable.', f'Settings for {SAMPLE}')
-            engine.press(f"plugins.remove.{plugin['id']}")
-            engine.see('Affected workflows', 'Apple QA', 'managed download')
+            engine.see('The plugin catalog is unavailable.')
+            qa.tool('click', qa.ID, 'plugins.tab.installed')
+            installed_detail = f"plugins.detail.{plugin['id'].upper()}"
+            engine.see('Installed Plugins', installed_detail)
+            engine.press(installed_detail)
+            engine.see('plugins.detail.title', f'Settings for {SAMPLE}')
+            engine.press(f"plugins.remove.{plugin['id'].upper()}")
+            engine.see('Affected workflows', 'Apple QA', 'its executable')
             engine.press('plugins.confirmRemove')
             qa.wait(lambda: not binary.exists() and not engine.settings()['connections'], 'Managed plugin not removed')
             assert engine.settings()['shortcuts'][0]['primary']['connectionID'] == plugin['id']
+            engine.see('No speech plugins installed.', 'plugins.installFromFile')
             engine.press('plugins.installFromFile')
             engine.see('open-panel', 'OKButton')
             qa.activate(qa.ID)
@@ -162,7 +171,7 @@ def main():
             qa.tool('key', 36, 0, 170)
             engine.see('Only install a program you trust', 'Audio destination')
             engine.press('plugins.confirmInstall')
-            engine.see(f'Settings for {MANUAL}')
+            engine.see('plugins.detail.title', f'Settings for {MANUAL}')
             assert 'catalogVersion' not in engine.settings()['connections'][0]
             assert Path(template['executable']).is_file()
             print('Installed item stayed available offline. Removal deleted only its managed file, kept the workflow, and manual import still worked.', flush=True)

@@ -27,7 +27,7 @@ def setup(mode, routes, paste):
     settings['pasteLastKey'] = paste
     path.write_text(json.dumps(settings))
     qa.reopen(environment=True)
-    qa.wait(lambda: 'Syllaroute Settings' in qa.tool('windows', qa.ID, check=False), 'Missing QA Settings')
+    qa.wait(lambda: 'ExactWhisper Settings' in qa.tool('windows', qa.ID, check=False), 'Missing QA Settings')
     qa.tool('close', qa.ID)
     qa.activate(qa.TEXT)
 
@@ -98,7 +98,7 @@ def hold_and_typing():
 def conflict_and_fn():
     setup('pressStartStop', (binding(63, 'Fn / Globe'), binding(61, 'Right Option')), binding(61, 'Right Option'))
     qa.reopen()
-    qa.wait(lambda: 'This key combination is used by another Syllaroute shortcut.' in qa.tool('dump', qa.ID, 15),
+    qa.wait(lambda: 'This key combination is used by another ExactWhisper shortcut.' in qa.tool('dump', qa.ID, 15),
             'Duplicate single-key conflict was not visible')
     qa.tool('close', qa.ID)
     qa.activate(qa.TEXT)

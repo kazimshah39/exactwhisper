@@ -37,19 +37,13 @@ def press(ax):
 
 
 def approve():
-    label = 'workflow.approvePrimary'
-    qa.activate(qa.ID)
-    for _ in range(3):
-        if qa.tool('state', qa.ID, label) == '1':
-            return
-        qa.tool('click', qa.ID, label)
-        time.sleep(.3)
-    assert qa.tool('state', qa.ID, label) == '1', 'Approval toggle did not turn on'
+    engine.see('workflow.uploadNotice', 'Save Workflow')
+    press('workflow.save')
 
 
 def launch(port):
-    subprocess.run(['open', '--env', f'SYLLAROUTE_QA_CATALOG_PORT={port}',
-                    '--env', f'SYLLAROUTE_QA_WAV={qa.VOICE}', '--env', f'SYLLAROUTE_QA_EVIDENCE={qa.EVIDENCE}', str(qa.APP)], check=True)
+    subprocess.run(['open', '--env', f'EXACTWHISPER_QA_CATALOG_PORT={port}',
+                    '--env', f'EXACTWHISPER_QA_WAV={qa.VOICE}', '--env', f'EXACTWHISPER_QA_EVIDENCE={qa.EVIDENCE}', str(qa.APP)], check=True)
     engine.wait_for_launch()
 
 
@@ -133,20 +127,29 @@ def main():
             set_field('catalog.search', 'nothing-will-match')
             engine.see('No Matching Plugins')
             set_field('catalog.search', 'gpt-transcribe')
-            engine.see('OpenAI Compatible')
-            set_field('catalog.search', '')
+            detail = 'catalog.detail.' + ID.upper()
+            engine.see(detail)
             qa.activate(qa.ID)
             qa.tool('click', qa.ID, 'catalog.location.on-device')
-            engine.see('No Matching Plugins')
-            assert 'catalog.review.' + ID.upper() not in engine.tree()
-            qa.tool('click', qa.ID, 'catalog.location.network')
-            review = 'catalog.review.' + ID.upper()
-            engine.see(review)
-            press(review)
-            engine.see('Transcription server you configure')
+            assert detail not in engine.see('No Matching Plugins')
+            network = 'catalog.location.network'
+            qa.tool('click', qa.ID, network)
+            engine.see(detail)
+            assert qa.tool('state', qa.ID, network) == '1'
+            press(detail)
+            install = 'catalog.install.' + ID.upper()
+            engine.see('plugins.detail.title', 'OpenAI Compatible', install, 'Transcription server you configure')
             assert asset not in get
-            press('catalog.confirmInstall')
-            engine.see('connector.add')
+            press(install)
+            engine.see('plugins.detail.title', 'connector.add')
+            installed = next(c for c in engine.settings()['connections'] if c.get('manifest', {}).get('id') == ID)
+            installed_detail = 'plugins.detail.' + installed['id'].upper()
+            press('plugins.detail.back')
+            engine.see('catalog.search', detail)
+            assert qa.tool('state', qa.ID, 'catalog.search') == 'gpt-transcribe'
+            assert qa.tool('state', qa.ID, network) == '1'
+            qa.tool('click', qa.ID, 'plugins.tab.installed')
+            engine.see('Installed Plugins', installed_detail, 'Existing API Connections')
             assert len(requests) == 1
             assert saved['shortcuts'][1]['primary'] == engine.settings()['shortcuts'][1]['primary']
             press('Edit Primary QA API')
@@ -157,6 +160,8 @@ def main():
                 return next((c.get('tokenReference') for c in engine.settings()['connections'] if c['id'] == legacy['id']), None)
             existing_key = qa.wait(legacy_token, 'Legacy Keychain reference was not saved')
             token_ids.add(existing_key)
+            press(installed_detail)
+            engine.see('plugins.detail.title', 'connector.add')
             press('connector.move.' + legacy['id'].upper())
             engine.see('Move Connection')
             press('Move Connection')
@@ -187,20 +192,19 @@ def main():
             set_field('connector.models', 'qa-api')
             press('connector.save')
             engine.see('Second Fixture')
-            installed = next(c for c in engine.settings()['connections'] if c.get('manifest', {}).get('id') == ID)
-            press('plugins.remove.' + installed['id'])
+            press('plugins.remove.' + installed['id'].upper())
             engine.see('Installed connections: 2', 'Primary QA API', 'Second Fixture', 'plugins.confirmRemove')
             assert qa.tool('enabled', qa.ID, 'plugins.confirmRemove') == 'false'
             press('Cancel')
+            press('plugins.detail.back')
+            engine.see('Installed Plugins', installed_detail)
             press('settings.section.workflows')
             press('Edit Fixed QA')
             for option in ('Primary QA API · qa-api', 'Second Fixture · qa-api'):
                 engine.choose('workflow.primary', option)
             engine.choose('workflow.primary', 'Primary QA API · qa-second')
-            engine.see('Save Workflow', 'Send my recordings to this destination')
             approve()
-            press('Save Workflow')
-            engine.see('Primary: Primary QA API · qa-second')
+            engine.see('Primary QA API · qa-second')
             assert take(19)['text'] == 'Fixture heard qa-second.'
             assert requests[-1] == ('/v1/audio/transcriptions', 'qa-second', True), requests
             assert qa.text().endswith('Fixture heard qa-second.'), qa.text()
@@ -208,8 +212,10 @@ def main():
 
             qa.activate(qa.ID)
             press('settings.section.plugins')
-            press('plugins.tab.installed')
-            press('connector.edit.' + profile['id'])
+            engine.see('Installed Plugins', installed_detail)
+            press(installed_detail)
+            engine.see('plugins.detail.title', 'connector.add')
+            press('connector.edit.' + profile['id'].upper())
             engine.see('connector.endpoint')
             set_field('connector.endpoint', endpoint + '-changed')
             press('connector.save')
@@ -218,18 +224,20 @@ def main():
             assert not engine.settings()['shortcuts'][0].get('backupPermission')
             updated = next(c for c in engine.settings()['connections'] if c['id'] == profile['id'])
             assert not updated.get('tokenReference')
+            press('plugins.detail.back')
+            engine.see('Installed Plugins', installed_detail)
             press('settings.section.workflows')
             press('Edit Fixed QA')
-            engine.see('Send my recordings to this destination')
-            assert qa.tool('state', qa.ID, 'workflow.approvePrimary') == '0'
+            engine.see('This shortcut sends recordings to:')
             approve()
-            press('Save Workflow')
             assert take(19)['text'] == 'Fixture heard qa-second.'
             assert requests[-1] == ('/v1/audio/transcriptions-changed', 'qa-second', False)
             qa.activate(qa.ID)
             press('settings.section.plugins')
-            press('plugins.tab.installed')
-            press('connector.edit.' + profile['id'])
+            engine.see('Installed Plugins', installed_detail)
+            press(installed_detail)
+            engine.see('plugins.detail.title', 'connector.add')
+            press('connector.edit.' + profile['id'].upper())
             engine.see('connector.models')
             set_field('connector.models', 'qa-api')
             press('connector.save')
@@ -241,7 +249,7 @@ def main():
             binary.chmod(0o700)
             binary.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
             qa.activate(qa.TEXT)
-            start = qa.key(19, hold=110)
+            start = qa.key(19, hold=420)
             qa.event('recording', start)
             qa.key(19, hold=110)
             qa.wait(lambda: any(e['event'] == 'result' or e.get('title', '').startswith(('Recording saved', 'Trying')) for e in qa.events(start)),

@@ -52,7 +52,7 @@ def fixture(extra=()):
 
 
 def wait_for_launch():
-    qa.wait(lambda: 'Syllaroute Settings' in qa.tool('windows', qa.ID, check=False), 'QA Settings missing')
+    qa.wait(lambda: 'ExactWhisper Settings' in qa.tool('windows', qa.ID, check=False), 'QA Settings missing')
     see('settings.section.engines')
 
 
@@ -62,7 +62,7 @@ def launch():
 
 
 def record_toggle(code=18):
-    return qa.key(code, hold=100)
+    return qa.key(code, hold=380)
 
 
 def assignments_and_current():
@@ -71,29 +71,29 @@ def assignments_and_current():
     write_settings(saved)
     launch()
     press('settings.section.engines')
-    current = see('Built-in', 'Apple Speech', 'Standard', 'Extended Languages', 'Whisper', 'Fixed Reply Sample · fixed-reply')
+    current = see('Apple Speech', 'Standard', 'Extended Languages', 'Whisper', 'Fixed Reply Sample · fixed-reply')
     assert current.count('Ready offline') >= 2
     for removed in ('Apple QA', 'Fixed QA', 'Edit Workflow', 'Primary for', 'Backup for', 'Not assigned', 'Current dictation', 'Custom connections'):
         assert removed not in current, current
     press('settings.section.workflows')
-    see('Primary: Apple Speech · Standard', 'Current dictation', 'Idle', 'English (United States)')
+    see('Dictation shortcuts', 'Apple Speech · Standard')
+    assert 'Current dictation' not in tree()
     now = record_toggle()
     qa.event('recording', now)
     see('Current dictation', 'Recording', 'Apple Speech · Standard · English (United States)')
     record_toggle()
     qa.event('result', now)
-    see('Idle')
+    qa.wait(lambda: 'Current dictation' not in tree(), 'Live status stayed visible')
     press('Edit Apple QA')
-    see('workflow.primary', 'Ready offline', 'Save Workflow')
+    see('workflow.primary', 'Save Workflow')
     choose('workflow.language', 'Turkish')
     see('Turkish', 'Unavailable', 'Choose a different model or language.', 'Save Disabled')
     assert 'Save Workflow' not in tree() and settings() == saved
     choose('workflow.language', 'English')
-    see('English (United States)', 'Ready offline', 'Save Workflow')
+    see('Save Workflow')
+    press('workflow.advanced')
     choose('workflow.backup', 'Apple Speech · Extended Languages')
-    see('Backup setup', 'Save Workflow')
     press('Save Workflow')
-    see('Backup: Apple Speech · Extended Languages')
     changed = settings()
     assert changed['shortcuts'][0]['id'].lower() == saved['shortcuts'][0]['id'].lower()
     assert changed['shortcuts'][0]['key'] == saved['shortcuts'][0]['key']
@@ -119,7 +119,7 @@ def active_backup():
             fixture(('--primary-endpoint', endpoint + '/primary', '--backup', 'api', '--backup-endpoint', endpoint + '/backup'))
             launch()
             press('settings.section.workflows')
-            see('Primary: Primary QA API · qa-api', 'Backup: Backup QA API · qa-api', 'Idle')
+            see('Dictation shortcuts', 'Primary QA API · qa-api')
             now = record_toggle(19)
             qa.event('recording', now)
             see('Current dictation', 'Recording', 'Primary QA API · qa-api · English (United States)')
@@ -128,8 +128,8 @@ def active_backup():
             see('Trying Backup QA API', 'Backup QA API · qa-api · English (United States)')
             result = qa.event('result', now)
             assert result['route'] == 'Backup QA API · qa-api (backup)' and result['text'] == 'QA backup text'
-            see('Idle')
-            print('Current dictation switched from recording/primary processing to the actual backup with language, then returned to Idle.')
+            qa.wait(lambda: 'Current dictation' not in tree(), 'Live status stayed visible')
+            print('Live status switched from recording to backup and cleared when it finished.')
         finally:
             qa.stop()
             server.terminate()
@@ -138,7 +138,7 @@ def active_backup():
 
 def enable_downloaded(model):
     assert model.stat().st_size == 487601967
-    see('Ready offline', 'Enable workflow')
+    see('Enable workflow')
     # SwiftUI exposes this toggle as a checkbox without a title; use its stable AX identifier.
     press('workflow.enable')
     see('Save Workflow')
@@ -158,11 +158,12 @@ def missing_model():
         saved['shortcuts'][1]['primary'] = whisper  # Existing installed settings whose model later vanished.
         write_settings(saved)
         launch()
-        see('Primary: Download required')
+        see('Download required')
         press('Edit Apple QA')
         see('Save Workflow')
+        press('workflow.advanced')
         choose('workflow.backup', 'Whisper · Small (multilingual)')
-        see('Backup setup', 'Download required', 'Save Workflow')
+        see('Download required', 'Save Workflow')
         choose('workflow.primary', 'Whisper · Small (multilingual)')
         see('Download required', 'Save Disabled')
         assert not model.exists() and 'Save Workflow' not in tree()

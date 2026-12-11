@@ -2,9 +2,9 @@
 import PackageDescription
 
 let package = Package(
-    name: "SyllarouteParakeet",
+    name: "ExactWhisperParakeet",
     platforms: [.macOS("26.0")],
-    products: [.executable(name: "syllaroute-parakeet", targets: ["ParakeetPlugin"])],
+    products: [.executable(name: "exactwhisper-parakeet", targets: ["ParakeetPlugin"])],
     dependencies: [
         .package(
             url: "https://github.com/FluidInference/FluidAudio.git",

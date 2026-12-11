@@ -135,7 +135,7 @@ import Speech
                 throw NSError(domain: "Expected CancellationError", code: 1)
             } catch is CancellationError { print("PASS Whisper cancellation during processing") }
             let scratchFolders = try FileManager.default.contentsOfDirectory(atPath: URL.temporaryDirectory.path)
-            try require(!scratchFolders.contains { $0.hasPrefix("SyllarouteWhisper-") }, "Whisper temporary cleanup after cancellation")
+            try require(!scratchFolders.contains { $0.hasPrefix("ExactWhisperWhisper-") }, "Whisper temporary cleanup after cancellation")
             let appleRunning = Task { try await LocalSpeech.transcribe(request("speech", "long", "en-US")) }
             try await Task.sleep(for: .milliseconds(35))
             appleRunning.cancel()

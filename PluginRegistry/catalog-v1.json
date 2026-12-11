@@ -4,7 +4,7 @@
     {
       "id": "156b8506-fd90-481b-ad38-49d1eb6b2890",
       "name": "OpenAI Compatible",
-      "author": "Syllaroute",
+      "author": "ExactWhisper",
       "summary": "Sends a completed recording to your configured OpenAI-compatible transcription endpoint.",
       "models": [
         "gpt-transcribe",
@@ -14,30 +14,31 @@
       "requirements": "Configure a full transcription URL and a model the service supports. Use HTTPS or an HTTP loopback address. An API key may be required by the service.",
       "minimumMacOS": "26.0.0",
       "architecture": "arm64",
-      "version": "1.0.0",
-      "bytes": 224304,
-      "sha256": "0507069d6fbe3c80b35a21987218c920b5f5787a6731e560d70a37878de0e107"
+      "version": "1.0.2",
+      "bytes": 224320,
+      "sha256": "c9e12c03f69f6e2e1e0c6813d4f1fb19bcf435e07d3ca81ed11e41a3140ea12e"
     },
     {
       "id": "61d6bab4-98bc-406a-b0fe-698df6d58419",
-      "name": "Cohere Transcribe 2 Nano (Local)",
-      "author": "Syllaroute",
-      "summary": "Transcribes dictation on this Mac using Cohere Transcribe 2 Nano Q8_0 and Metal. Audio is not uploaded.",
+      "name": "Cohere Transcribe (Local)",
+      "author": "ExactWhisper",
+      "summary": "Transcribes dictation on this Mac with Cohere Transcribe 2 and Metal. Audio is not uploaded.",
       "models": [
-        "cohere-transcribe-2-nano-q8_0"
+        "cohere-transcribe-2-nano-q8_0",
+        "cohere-transcribe-2-q5_k"
       ],
       "destination": null,
-      "requirements": "Requires the separate 504 MB model download, verified by Syllaroute. No account or internet connection is needed for transcription. Supports Arabic, German, Greek, English, Spanish, French, Italian, Japanese, Korean, Dutch, Polish, Portuguese, Vietnamese, and Chinese.",
+      "requirements": "Download the model you choose: Transcribe 2 Nano (504 MB, recommended) or Transcribe 2 (1.52 GB). ExactWhisper verifies the download. No account or internet connection is needed for transcription. Supports Arabic, German, Greek, English, Spanish, French, Italian, Japanese, Korean, Dutch, Polish, Portuguese, Vietnamese, and Chinese.",
       "minimumMacOS": "26.0.0",
       "architecture": "arm64",
-      "version": "1.0.0",
-      "bytes": 7410304,
-      "sha256": "6e6f51b7d350233b5c8a0becbe88f41a9b36f4795092c6e3be440b34a50261b5"
+      "version": "1.1.1",
+      "bytes": 7393904,
+      "sha256": "39dd2a493e247115c4439c43f12c62300f90e200ac03b17fedad0636791639d4"
     },
     {
       "id": "aa5b5f2d-069d-4517-b4e9-51379af85bf7",
-      "name": "Parakeet TDT 0.6B v3",
-      "author": "Syllaroute",
+      "name": "Parakeet",
+      "author": "ExactWhisper",
       "summary": "First-party offline dictation using NVIDIA Parakeet with automatic language detection for 25 European languages.",
       "models": [
         "parakeet-tdt-0.6b-v3"
@@ -46,9 +47,9 @@
       "requirements": "Apple Silicon and separately installed Core ML model files. No account or credentials. Network needed only to obtain the model files.",
       "minimumMacOS": "26.0.0",
       "architecture": "arm64",
-      "version": "1.0.0",
-      "bytes": 9788560,
-      "sha256": "23a11b62b4f720dbe5dd36f5c03c465bed2201ebc09839f2d7fee430c4217748"
+      "version": "1.0.2",
+      "bytes": 9785408,
+      "sha256": "42923c49a564845bb6e6eceb1fc7d2b0ee0e918ebd92abca4e31ba52db830467"
     }
   ]
 }

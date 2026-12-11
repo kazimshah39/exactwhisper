@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d "${TMPDIR:-/tmp}/syllaroute-plugin-tests.XXXXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/exactwhisper-plugin-tests.XXXXXXXX")
 fixture_pid=''
 cleanup() {
     if [ -n "$fixture_pid" ]; then
@@ -14,9 +14,14 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 xcrun swiftc -swift-version 6 -warnings-as-errors -o "$work/checks" \
-    "$root"/Syllaroute/Plugins/CompatibleAPI.swift "$root"/Syllaroute/Plugins/PluginManifest.swift \
-    "$root"/Syllaroute/Plugins/PluginSpeech.swift "$root"/Syllaroute/Plugins/SpeechRouteSupport.swift \
-    "$root"/Tests/Plugins/*.swift
+    "$root"/ExactWhisper/Plugins/CompatibleAPI.swift "$root"/ExactWhisper/Plugins/PluginManifest.swift \
+    "$root"/ExactWhisper/Plugins/PluginSpeech.swift "$root"/ExactWhisper/Plugins/SpeechRouteSupport.swift \
+    "$root"/ExactWhisper/Plugins/ExperimentalCodexPlugin.swift "$root"/ExactWhisper/Plugins/OfficialPlugin.swift \
+    "$root"/ExactWhisper/Plugins/OfficialModelStorage.swift "$root"/ExactWhisper/Plugins/PluginCatalog.swift \
+    "$root"/ExactWhisper/Speech/ModelStatus.swift "$root"/ExactWhisper/Core/Contracts.swift \
+    "$root"/ExactWhisper/Dictionary/DictionaryDocument.swift "$root"/ExactWhisper/Dictionary/DictionaryLibrary.swift \
+    "$root"/ExactWhisper/Dictionary/DictionaryPhrase.swift "$root"/ExactWhisper/Dictionary/DictionaryReplacement.swift \
+    "$root"/ExactWhisper/Dictionary/FluidDictionary.swift "$root"/Tests/Plugins/*.swift
 /usr/bin/python3 -I "$root/Examples/compatible-speech-fixture.py" >"$work/endpoint" &
 fixture_pid=$!
 count=0
@@ -27,4 +32,4 @@ until [ -s "$work/endpoint" ]; do
     sleep 0.05
 done
 IFS= read -r endpoint <"$work/endpoint"
-SYLLAROUTE_TEST_SECRET=synthetic-only OPENAI_API_KEY=synthetic-only "$work/checks" "$root" "$endpoint"
+EXACTWHISPER_TEST_SECRET=synthetic-only OPENAI_API_KEY=synthetic-only "$work/checks" "$root" "$endpoint"

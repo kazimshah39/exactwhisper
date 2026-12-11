@@ -1,6 +1,6 @@
 # Local speech QA
 
-This standalone macOS QA tool uses the real engine request types and the same speech adapters as the app. It does not open Syllaroute, use an existing app's settings, or record from the microphone. All fixture WAVs and the optional Whisper model go into Git-ignored `build/speech-qa/`. Apple assets are managed and shared by macOS; the QA tool does not remove them.
+This standalone macOS QA tool uses the real engine request types and the same speech adapters as the app. It does not open ExactWhisper, use an existing app's settings, or record from the microphone. All fixture WAVs and the optional Whisper model go into Git-ignored `build/speech-qa/`. Apple assets are managed and shared by macOS; the QA tool does not remove them.
 
 From the repository root, on Apple Silicon with Xcode 26, `ffmpeg`, and `python3`:
 
@@ -41,7 +41,7 @@ After the DictationTranscriber asset downloads finished, a second network-blocke
 
 Use SpeechTranscriber by default. Use DictationTranscriber for Turkish where its assets are available. Keep Whisper Small optional, not a default or an advertised mixed-language model.
 
-## References checked
+## Platform and benchmark notes
 
 - Apple’s [file-analysis API](https://developer.apple.com/documentation/speech/speechanalyzer/analyzesequence(from:)), [WWDC25 SpeechAnalyzer file example](https://developer.apple.com/videos/play/wwdc2025/277/?time=321), [SpeechTranscriber](https://developer.apple.com/documentation/speech/speechtranscriber), [DictationTranscriber](https://developer.apple.com/documentation/speech/dictationtranscriber), and [asset installation API](https://developer.apple.com/documentation/speech/assetinventory/assetinstallationrequest(supporting:)); also checked the installed macOS 26.5 Swift SDK interface. The WWDC example uses a pre-release `.offlineTranscription` name; the SDK exposes `.transcription`.
 - [whisper.cpp v1.9.6 CLI source](https://github.com/ggml-org/whisper.cpp/blob/v1.9.6/examples/cli/cli.cpp) and [tagged tests](https://github.com/ggml-org/whisper.cpp/blob/v1.9.6/tests/CMakeLists.txt) establish language flags, structured JSON and nonzero failure exits. The [pinned small model](https://huggingface.co/ggerganov/whisper.cpp/blob/80da2d8bfee42b0e836fc3a9890373e5defc00a6/ggml-small.bin) is multilingual, not `small.en`.

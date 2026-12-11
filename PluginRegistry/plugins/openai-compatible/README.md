@@ -1,13 +1,13 @@
 # OpenAI Compatible
 
-First-party Syllaroute transcription executable for Apple Silicon, macOS 26+. It has no third-party dependencies. From the repository root, build it with Xcode 26:
+First-party ExactWhisper transcription executable for Apple Silicon, macOS 26+. It has no third-party dependencies. From the repository root, build it with Xcode 26:
 
 ```sh
 workdir=$(mktemp -d)
 xcrun swiftc -swift-version 6 -warnings-as-errors -O -target arm64-apple-macos26.0 \
   -o "$workdir/openai-compatible" \
   PluginRegistry/plugins/openai-compatible/OpenAICompatiblePlugin.swift \
-  Syllaroute/Plugins/CompatibleAPI.swift Syllaroute/Plugins/SpeechRouteSupport.swift
+  ExactWhisper/Plugins/CompatibleAPI.swift ExactWhisper/Plugins/SpeechRouteSupport.swift
 ```
 
 Run the synthetic loopback check (no account, real key, app install, or app permissions needed):

@@ -9,12 +9,13 @@ struct SpeechRoutesChecks {
     static func main() async throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let fixtureURL = try requireNonNil(CommandLine.arguments.dropFirst(2).first)
-        let workspace = FileManager.default.temporaryDirectory.appending(path: "SyllaroutePluginChecks-\(UUID())", directoryHint: .isDirectory)
+        let workspace = FileManager.default.temporaryDirectory.appending(path: "ExactWhisperPluginChecks-\(UUID())", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: workspace) }
         let audio = workspace.appending(path: "known take.wav")
         try initializedWAV().write(to: audio)
         try await plugins(root: root, workspace: workspace, audio: audio)
+        try await officialModels(root: root, workspace: workspace, audio: audio)
         try await api(fixture: fixtureURL, audio: audio)
         try require(try Data(contentsOf: audio) == initializedWAV(), "recording belongs to the caller")
         print("Speech plugin and compatible HTTP checks passed.")
@@ -33,7 +34,7 @@ struct SpeechRoutesChecks {
         try require(example.id == id && example.name == "Fixed Reply Sample" && example.destination == nil, "load and display sample")
         try require(try JSONDecoder().decode(PluginManifest.self, from: JSONEncoder().encode(example)) == example, "saved manifest round trip")
         let request = EngineRequest(audioURL: audio, model: "fixed-reply", language: "tr-TR")
-        try require(try await PluginSpeech.transcribe(request, manifest: example) == "Syllaroute sample plugin is working.", "fixed reply")
+        try require(try await PluginSpeech.transcribe(request, manifest: example) == "ExactWhisper sample plugin is working.", "fixed reply")
 
         func rejectManifest(_ edits: [String: Any?], _ error: SpeechRouteError) async throws {
             var changed = fields
@@ -77,7 +78,7 @@ struct SpeechRoutesChecks {
                 assert (audio.getnchannels(), audio.getsampwidth(), audio.getframerate(), audio.getnframes()) == (1, 2, 16000, 1600)
                 assert audio.readframes(1600) == b'\\0' * 3200
             assert os.getcwd() == '/' and os.environ['LANG'] == 'en_US.UTF-8'
-            assert not {'HOME', 'SYLLAROUTE_TEST_SECRET', 'OPENAI_API_KEY', 'HTTPS_PROXY'}.intersection(os.environ)
+            assert not {'HOME', 'EXACTWHISPER_TEST_SECRET', 'OPENAI_API_KEY', 'HTTPS_PROXY'}.intersection(os.environ)
             print(json.dumps({'version': 1, 'text': ''}))
             """)
         let options = ["punctuation": "manual", "preset.id": "plain text"]

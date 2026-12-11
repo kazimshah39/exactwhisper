@@ -16,8 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 QA = ROOT / 'build/qa'
-APP = ROOT / 'build/QAData/Build/Products/Debug/Syllaroute QA.app'
-ID = 'com.kazim.syllaroute.qa'
+APP = ROOT / 'build/QAData/Build/Products/Debug/ExactWhisper QA.app'
+ID = 'com.kazim.exactwhisper.qa'
 TEXT = 'com.apple.TextEdit'
 FILES = Path.home() / 'Library/Application Support' / ID
 FLAGS = '786432'
@@ -28,7 +28,13 @@ LOG = API_DIR / 'requests.jsonl'
 CONFIG = API_DIR / 'config.json'
 
 
+def require_desktop():
+    if os.environ.get('EXACTWHISPER_DESKTOP_QA') != '1':
+        raise SystemExit('Desktop QA is off. Use a dedicated QA Mac or an agreed test window. See docs/macos-testing.md.')
+
+
 def tool(*args, check=True):
+    require_desktop()
     return subprocess.run([str(QA / 'native'), *map(str, args)], check=check, capture_output=True, text=True).stdout.strip()
 
 
@@ -71,9 +77,10 @@ def launch(*settings, close=True, mode='holdToTalk'):
 
 
 def reopen(*, environment=False):
+    require_desktop()
     args = ['open']
     if environment:
-        args += ['--env', f'SYLLAROUTE_QA_WAV={VOICE}', '--env', f'SYLLAROUTE_QA_EVIDENCE={EVIDENCE}']
+        args += ['--env', f'EXACTWHISPER_QA_WAV={VOICE}', '--env', f'EXACTWHISPER_QA_EVIDENCE={EVIDENCE}']
     subprocess.run([*args, str(APP)], check=True)
 
 
@@ -102,9 +109,10 @@ def text():
 
 
 def open_disposable_document():
+    require_desktop()
     docs = QA / 'native-docs'
     docs.mkdir(exist_ok=True)
-    path = docs / f'Syllaroute QA {uuid.uuid4()}.txt'
+    path = docs / f'ExactWhisper QA {uuid.uuid4()}.txt'
     path.write_text('')
     subprocess.run(['open', '-a', 'TextEdit', str(path)], check=True)
     wait(lambda: path.name in tool('windows', TEXT, check=False), 'Disposable TextEdit document did not open')
@@ -130,10 +138,10 @@ def check_background():
     activate(ID)
     first = running()
     assert first.endswith(' 0'), first
-    wait(lambda: 'AXDockItem | Syllaroute QA' in tool('dump', 'com.apple.dock', 4), 'QA Dock item did not appear')
+    wait(lambda: 'AXDockItem | ExactWhisper QA' in tool('dump', 'com.apple.dock', 4), 'QA Dock item did not appear')
     tool('close', ID)
     wait(lambda: running().endswith(' 1'), 'Settings close did not change policy')
-    wait(lambda: 'AXDockItem | Syllaroute QA' not in tool('dump', 'com.apple.dock', 4), 'QA Dock item did not disappear')
+    wait(lambda: 'AXDockItem | ExactWhisper QA' not in tool('dump', 'com.apple.dock', 4), 'QA Dock item did not disappear')
     activate(TEXT)
     original = text()
     fixed = event('result', key())
@@ -150,8 +158,8 @@ def check_background():
     assert text().endswith(apple['text'])
     reopen()
     wait(lambda: running() == first and 'Settings' in tool('windows', ID), 'Reopen did not restore same process')
-    wait(lambda: 'AXDockItem | Syllaroute QA' in tool('dump', 'com.apple.dock', 4), 'QA Dock item did not return')
-    tool('perform', ID, 'Quit Syllaroute', check=False)
+    wait(lambda: 'AXDockItem | ExactWhisper QA' in tool('dump', 'com.apple.dock', 4), 'QA Dock item did not return')
+    tool('perform', ID, 'Quit ExactWhisper', check=False)
     wait(lambda: not running(), 'Quit did not stop QA app')
     launch('--no-auto-paste')
     original = text()
@@ -196,8 +204,8 @@ def check_recovery(endpoint):
     activate(ID)
     tool('perform', ID, 'Recovery')
     offline = time.time()
-    tool('perform', ID, 'Use Offline…')
-    wait(lambda: 'Ready offline' in tool('dump', ID, 14), 'Offline model not ready')
+    tool('perform', ID, 'Choose Engine…')
+    wait(lambda: tool('enabled', ID, 'recovery.transcribe', check=False) == 'true', 'Offline model not ready')
     tool('perform', ID, 'Transcribe')
     wait(lambda: not takes(), 'Use Offline did not remove failed audio')
     assert not requests(offline)
@@ -226,6 +234,43 @@ def check_recovery(endpoint):
     print('Network/provider failure, working-WAV cleanup, persisted Recovery, explicit API/local retry, no auto-paste/upload, Discard, and expiry passed.', flush=True)
 
 
+def check_quiet_empty(endpoint, *, launch_mode=True):
+    primary, backup = endpoint + '/primary', endpoint + '/backup'
+    if launch_mode:
+        launch('--primary-endpoint', primary, '--backup', 'api', '--backup-endpoint', backup)
+        configuration(primary={'text': 'Kept result'})
+        assert event('result', key())['inserted']
+    before = text()
+    configuration(primary={'text': ''}, backup={'text': 'Should not happen'})
+    start = key()
+    event('emptyResult', start)
+    no_working_wav()
+    assert [r['route'] for r in requests(start)] == ['primary'] and not takes()
+    assert text() == before and 'ExactWhisper Dictation' not in tool('windows', ID)
+    assert not any(e.get('title') == 'Nothing to paste' for e in events(start))
+    if launch_mode:
+        assert event('repeat', key(20))['inserted'] and text() == before + 'Kept result'
+
+
+def check_quick_toggle(endpoint):
+    primary = endpoint + '/primary'
+    launch('--primary-endpoint', primary, mode='pressStartStop')
+    before = text()
+    configuration(primary={'text': 'Normal stop'})
+    start = time.time()
+    tool('doubleKey', 19, FLAGS)
+    event('recording', start)
+    event('cancelled', start)
+    no_working_wav()
+    assert 'ExactWhisper Dictation' not in tool('windows', ID) and text() == before and not takes()
+    assert not requests(start) and not any(e.get('title') == 'Transcribing…' for e in events(start))
+    start = key(19, hold=460)
+    key()
+    assert event('result', start)['inserted'] and text() == before + 'Normal stop'
+    assert [r['route'] for r in requests(start)] == ['primary']
+    print('Quick toggle cancelled before upload; a normal stop still transcribed. No HUD, audio file or Recovery left on cancel.', flush=True)
+
+
 def check_fallback(endpoint):
     primary, backup = endpoint + '/primary', endpoint + '/backup'
     configuration(primary={'status': 503, 'delay': 0.5}, backup={'text': 'Backup outcome', 'delay': 0.9})
@@ -242,10 +287,7 @@ def check_fallback(endpoint):
     start = key(18)
     assert 'backup' not in event('result', start)['route'] and not requests(start)
 
-    configuration(primary={'text': ''}, backup={'text': 'Should not happen'})
-    start = key()
-    wait(lambda: any(e.get('title') == 'Nothing to paste' for e in events(start)), 'Silence did not complete')
-    assert [r['route'] for r in requests(start)] == ['primary'] and not takes()
+    check_quiet_empty(endpoint, launch_mode=False)
     configuration(primary={'status': 503, 'delay': 1.1})
     start = key()
     wait(lambda: requests(start), 'Primary request did not start')
@@ -284,6 +326,8 @@ def check_fallback(endpoint):
 
 
 def main():
+    require_desktop()
+    focused = sys.argv[1:] == ['--quiet-stop']
     assert VOICE.is_file() and APP.is_dir(), 'Prepare the signed QA build and fixture audio first.'
     assert tool('trusted') == 'true', 'Terminal needs Accessibility permission.'
     assert not takes(), 'Clear previous recordings from the isolated QA build before running.'
@@ -297,9 +341,14 @@ def main():
             port = wait(lambda: (API_DIR / 'port').read_text() if (API_DIR / 'port').exists() else None,
                         'Local API fixture did not start')
             endpoint = 'http://127.0.0.1:' + port + '/v1'
-            check_background()
-            check_recovery(endpoint)
-            check_fallback(endpoint)
+            if focused:
+                check_quick_toggle(endpoint)
+                check_quiet_empty(endpoint)
+                print('Empty dictation finished quietly with no fallback, no paste and Paste Last preserved.', flush=True)
+            else:
+                check_background()
+                check_recovery(endpoint)
+                check_fallback(endpoint)
         finally:
             stop()
             server.terminate()

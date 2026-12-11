@@ -57,7 +57,7 @@ def verify():
 
 
 if __name__ == '__main__':
-    assert qa.APP.is_dir(), 'Build the signed Syllaroute QA app first.'
+    assert qa.APP.is_dir(), 'Build the signed ExactWhisper QA app first.'
     assert qa.tool('trusted') == 'true', 'The terminal needs Accessibility access.'
     qa.stop()
     settings = qa.FILES / 'Settings.json'

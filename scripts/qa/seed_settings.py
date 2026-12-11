@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write settings for the isolated com.kazim.syllaroute.qa build only."""
+"""Write settings for the isolated com.kazim.exactwhisper.qa build only."""
 import argparse
 import json
 import uuid
@@ -20,7 +20,7 @@ def key(code, label):
 
 
 def shortcut(name, binding, route, *, backup=None, endpoint=None, backup_endpoint=None, auto=True):
-    return {'id': str(uuid.uuid5(uuid.NAMESPACE_DNS, f'syllaroute.qa.{name}')), 'name': name,
+    return {'id': str(uuid.uuid5(uuid.NAMESPACE_DNS, f'exactwhisper.qa.{name}')), 'name': name,
             'enabled': True, 'key': binding, 'primary': route, 'backup': backup,
             'primaryPermission': {'route': route, 'destination': endpoint} if endpoint else None,
             'backupPermission': {'route': backup, 'destination': backup_endpoint} if backup_endpoint else None,
@@ -39,7 +39,7 @@ def main():
     cli.add_argument('--no-paste-shortcut', action='store_true')
     cli.add_argument('--preserve-dictionary', action='store_true')
     args = cli.parse_args()
-    root = Path.home() / 'Library/Application Support/com.kazim.syllaroute.qa'
+    root = Path.home() / 'Library/Application Support/com.kazim.exactwhisper.qa'
     path = root / 'Settings.json'
     dictionary = {'words': [], 'corrections': [], 'packs': []}
     if args.preserve_dictionary and path.is_file():

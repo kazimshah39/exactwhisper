@@ -11,7 +11,7 @@ import session_checks as qa
 
 WORK = qa.QA / 'quiet-escape'
 ESC = 53
-INDICATOR = 'Syllaroute Dictation'
+INDICATOR = 'ExactWhisper Dictation'
 
 
 def quiet(start):
@@ -36,7 +36,7 @@ def cancellation(port):
     saved['shortcuts'][0]['recordingMode'] = 'holdToTalk'
     engine.write_settings(saved)
     engine.launch()
-    engine.see('Idle')
+    qa.wait(lambda: 'Current dictation' not in engine.tree(), 'Live status stayed visible')
     engine.press('settings.section.general')
     engine.see('Escape cancels dictation')
     engine.press('settings.section.workflows')

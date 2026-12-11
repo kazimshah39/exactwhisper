@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate source submissions or sign/package one reviewed executable locally. Never publishes."""
+"""Validate source submissions, package a reviewed executable, or audit staged releases. Never publishes."""
 import argparse
 import hashlib
 import json
@@ -90,7 +90,7 @@ def package(args, root):
     require(run('/usr/bin/lipo', '-archs', str(args.binary)) == 'arm64', 'Expected a standalone Apple Silicon executable')
     details = run('/usr/bin/file', '-b', str(args.binary))
     require('Mach-O 64-bit executable arm64' in details, 'Not a standalone arm64 Mach-O executable')
-    identifier = f'com.kazim.syllaroute.plugin.{entry["id"]}'
+    identifier = f'com.kazim.exactwhisper.plugin.{entry["id"]}'
     asset = f'{entry["id"]}-{args.version}-arm64'
     tag = f'plugin-{entry["id"]}-v{args.version}'
     args.out.mkdir(parents=True, exist_ok=True)
@@ -104,7 +104,7 @@ def package(args, root):
             '--timestamp=none' if args.qa else '--timestamp', '--sign', args.identity, str(binary))
         signer = run('/usr/bin/codesign', '-dvv', str(binary))
         require(f'TeamIdentifier={TEAM}' in signer and 'Authority=Developer ID Application:' in signer,
-                'Must use Syllaroute’s Developer ID Application certificate')
+                'Must use ExactWhisper’s Developer ID Application certificate')
         run('/usr/bin/codesign', '--verify', '--strict', str(binary))
         if not args.qa:
             require(args.notary_profile, 'Public artifacts require --notary-profile')
@@ -136,6 +136,44 @@ def package(args, root):
     print(f'{"QA only" if args.qa else "Ready for maintainer review"}: {tag}, asset {asset}. Nothing published.')
 
 
+def audit_release(feed, packages, root):
+    require(feed.is_file() and feed.stat().st_size <= MAX_FEED, 'Missing or oversized release feed')
+    contents = json.loads(feed.read_bytes())
+    require(isinstance(contents, dict) and contents.keys() == {'schemaVersion', 'plugins'} and
+            type(contents['schemaVersion']) is int and contents['schemaVersion'] == 1 and
+            isinstance(contents['plugins'], list), 'Invalid release feed')
+    entries = contents['plugins']
+    require(1 <= len(entries) <= 100, 'Invalid release entry count')
+    seen = set()
+    for entry in entries:
+        require(isinstance(entry, dict) and isinstance(entry.get('id'), str), 'Invalid release entry')
+        identifier = entry['id']
+        require(str(UUID(identifier)) == identifier and identifier not in seen | DEVELOPER_EXAMPLES,
+                'Unexpected, duplicate or developer-only release ID')
+        seen.add(identifier)
+        reviewed = source(root / 'PluginRegistry/community-v1' / f'{identifier}.json', root)
+        metadata = {key: value for key, value in reviewed.items() if key != 'sourceDirectory'}
+        require(entry.keys() == metadata.keys() | {'bytes', 'sha256', 'version'} and
+                all(entry[key] == value for key, value in metadata.items()), f'{identifier}: feed differs from reviewed source')
+        version(entry['version'])
+        filename = f"{identifier}-{entry['version']}-arm64"
+        matches = [path / filename for path in packages if (path / filename).is_file()]
+        require(len(matches) == 1 and not matches[0].is_symlink(), f'{filename}: expected one regular artifact')
+        binary = matches[0]
+        size = binary.stat().st_size
+        require(type(entry['bytes']) is int and 0 < size <= MAX_BINARY and size == entry['bytes'] and
+                hashlib.sha256(binary.read_bytes()).hexdigest() == entry['sha256'], f'{filename}: size or SHA-256 mismatch')
+        require(run('/usr/bin/lipo', '-archs', str(binary)) == 'arm64' and
+                'Mach-O 64-bit executable arm64' in run('/usr/bin/file', '-b', str(binary)), f'{filename}: not an arm64 executable')
+        details = run('/usr/bin/codesign', '-dv', '--verbose=4', str(binary))
+        require(re.search(r'flags=0x[0-9a-f]+\([^)]*\bruntime\b', details), f'{filename}: missing hardened runtime')
+        requirement = (f'identifier "com.kazim.exactwhisper.plugin.{identifier}" and anchor apple generic and '
+                       f'certificate leaf[subject.OU] = "{TEAM}" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and '
+                       'certificate leaf[field.1.2.840.113635.100.6.1.13] exists and notarized')
+        run('/usr/bin/codesign', '--verify', '--strict', '--check-notarization', '-R=' + requirement, str(binary))
+        print(f"Verified {entry['name']} {entry['version']}: {size} bytes, SHA-256, publisher and notarization.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -150,11 +188,16 @@ def main():
     pack.add_argument('--previous-feed', type=Path)
     pack.add_argument('--out', type=Path, required=True)
     pack.add_argument('--qa', action='store_true', help='Local signed fixture only, no public release metadata')
+    audit = commands.add_parser('audit-release', help='Check the feed against the exact signed, notarized plugin files')
+    audit.add_argument('feed', type=Path)
+    audit.add_argument('packages', type=Path, nargs='+', help='Directories holding staged or downloaded executables')
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     try:
         if args.command == 'validate':
             validate(args.root.resolve() if args.root else root)
+        elif args.command == 'audit-release':
+            audit_release(args.feed, args.packages, root)
         else:
             package(args, root)
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:

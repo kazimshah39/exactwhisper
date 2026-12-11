@@ -7,4 +7,4 @@ guard let line = readLine(), let data = line.data(using: .utf8),
     print(#"{"version":1,"error":"invalid_request"}"#)
     exit(0)
 }
-print(#"{"version":1,"text":"Syllaroute catalog sample is working."}"#)
+print(#"{"version":1,"text":"ExactWhisper catalog sample is working."}"#)

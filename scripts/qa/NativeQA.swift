@@ -7,6 +7,11 @@ import Foundation
 func run() throws {
     let args = Array(CommandLine.arguments.dropFirst())
     guard let cmd = args.first else { throw Failure("Missing command") }
+    // The installer only reads the daily window list/tree. Everything else runs in an explicit QA session.
+    guard ["policy", "windows", "dump", "trusted"].contains(cmd) ||
+            ProcessInfo.processInfo.environment["EXACTWHISPER_DESKTOP_QA"] == "1" else {
+        throw Failure("Desktop QA is off. See docs/macos-testing.md.")
+    }
     if cmd == "trusted" { print(AXIsProcessTrusted()); return }
     if cmd == "front" { print(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "(none)"); return }
     if cmd == "clip" {
@@ -49,6 +54,22 @@ func run() throws {
             return
         }
     }
+    if cmd == "doubleKey" {
+        guard args.count == 3, let key = UInt16(args[1]), let flags = UInt64(args[2]) else {
+            throw Failure("Usage: doubleKey KEY FLAGS")
+        }
+        let modifiers = CGEventFlags(rawValue: flags)
+        let source = CGEventSource(stateID: .hidSystemState)
+        for _ in 0..<2 {
+            for isDown in [true, false] {
+                let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: isDown)
+                event?.flags = modifiers
+                event?.post(tap: .cghidEventTap)
+                usleep(50_000)
+            }
+        }
+        return
+    }
     if cmd == "key" {
         guard let key = UInt16(args[1]) else { throw Failure("Invalid key") }
         let flags = CGEventFlags(rawValue: args.count >= 3 ? UInt64(args[2]) ?? 0 : 0)
@@ -64,6 +85,7 @@ func run() throws {
         }
         usleep(useconds_t(milliseconds * 1_000))
         post(key, down: false, flags: flags)
+        usleep(80_000)
         return
     }
     if cmd == "type" {
@@ -72,7 +94,9 @@ func run() throws {
               let keyUp = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) else { throw Failure("Can’t type") }
         keyDown.keyboardSetUnicodeString(stringLength: value.count, unicodeString: value)
         keyDown.post(tap: .cghidEventTap)
+        usleep(75_000)
         keyUp.post(tap: .cghidEventTap)
+        usleep(75_000)
         return
     }
     if cmd == "modifier" {
@@ -149,7 +173,8 @@ func run() throws {
         print(value)
     case "focused":
         guard let focused = element(root, kAXFocusedUIElementAttribute) else { throw Failure("No focused field") }
-        for key in [kAXRoleAttribute, kAXSubroleAttribute, kAXFocusedAttribute, kAXEnabledAttribute, kAXWindowAttribute, kAXHelpAttribute] {
+        for key in [kAXRoleAttribute, kAXSubroleAttribute, kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+                    kAXFocusedAttribute, kAXEnabledAttribute, kAXWindowAttribute, kAXHelpAttribute] {
             if let v = value(focused, key) { print("\(key): \(v)") }
             else { print("\(key): n/a") }
         }

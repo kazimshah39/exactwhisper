@@ -6,8 +6,8 @@ from pathlib import Path
 
 import session_checks as qa
 
-SETTINGS = 'Syllaroute Settings'
-HUD = 'Syllaroute Dictation'
+SETTINGS = 'ExactWhisper Settings'
+HUD = 'ExactWhisper Dictation'
 
 
 def frame(title):

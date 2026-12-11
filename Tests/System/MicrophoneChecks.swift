@@ -1,11 +1,15 @@
 import AVFoundation
 import Foundation
 
-// Opt-in hardware check: compile with Syllaroute/System/Microphone.swift, then run with --record.
+// Opt-in hardware check: compile with ExactWhisper/System/Microphone.swift, then run with --record.
 @main
 @MainActor
 struct MicrophoneChecks {
     static func main() async throws {
+        guard ProcessInfo.processInfo.environment["EXACTWHISPER_DESKTOP_QA"] == "1" else {
+            print("Desktop QA is off. See docs/macos-testing.md.")
+            exit(2)
+        }
         guard CommandLine.arguments.contains("--record"), Microphone.authorized else {
             print("Skipped: this check requires --record and existing microphone access.")
             return

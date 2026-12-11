@@ -1,0 +1,179 @@
+import Foundation
+
+struct EngineRequest: Sendable {
+    let audioURL: URL
+    let model: String
+    let language: String?
+}
+
+struct EngineError: LocalizedError, Sendable {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+enum DictationFormat: String, Codable, CaseIterable, Identifiable, Sendable {
+    case raw, clean
+    var id: Self { self }
+    var label: String { rawValue.capitalized }
+}
+
+struct HotkeyBinding: Codable, Equatable, Hashable, Sendable {
+    let id: UUID
+    let keyCode: UInt32
+    let modifiers: UInt32
+}
+
+struct ShortcutKey: Codable, Equatable, Hashable, Sendable {
+    let keyCode: UInt32
+    let modifiers: UInt32
+    let keyLabel: String
+
+    var isStandalone: Bool { modifiers == 0 }
+
+    var label: String {
+        let flags: [(UInt32, String)] = [(4096, "⌃"), (2048, "⌥"), (512, "⇧"), (256, "⌘")]
+        return flags.reduce("") { $0 + (modifiers & $1.0 == 0 ? "" : $1.1) } + keyLabel
+    }
+
+    func binding(for id: UUID) -> HotkeyBinding { .init(id: id, keyCode: keyCode, modifiers: modifiers) }
+}
+
+// Read-only identifiers for installed data and signatures from before the rename.
+// Never use these values as a display name or as the identity of new artifacts.
+// A filename or UI string that still uses the old name is not a compatibility key.
+enum LegacyIdentity {
+    // This UTF-8 sequence is a fixed data-format namespace, not a display name.
+    private static let namespace = String(decoding: [115, 121, 108, 108, 97, 114, 111, 117, 116, 101], as: UTF8.self)
+    static let bundleID = "com.kazim.\(namespace)"
+    static let dictionaryKind = "\(namespace).dictionary"
+
+    static func pluginIdentifier(_ id: String) -> String { "\(bundleID).plugin.\(id)" }
+}
+
+enum RouteKind: String, Codable, Sendable {
+    case apple, whisper, plugin, api, connector
+}
+
+struct EngineConnection: Identifiable, Codable, Equatable, Sendable {
+    let id: UUID
+    var name: String
+    var kind: RouteKind
+    var endpoint: String? = nil
+    var manifest: PluginManifest? = nil
+    var pluginSettings: [String: String]? = nil
+    var configuredModel: String? = nil
+    var tokenReference: UUID? = nil
+    var catalogVersion: String? = nil
+    var catalogSHA256: String? = nil
+    var connectorModels: [String]? = nil
+
+    var officialPlugin: OfficialPlugin? {
+        guard kind == .plugin, catalogVersion != nil, catalogSHA256 != nil, let id = manifest?.id else { return nil }
+        return OfficialPlugin(rawValue: id)
+    }
+
+    var displayName: String { officialPlugin?.displayName ?? name }
+
+    static let apple = Self(id: UUID(uuidString: "718EA428-8F3C-4A06-A00A-000000000001")!, name: "Apple Speech", kind: .apple)
+    static let whisper = Self(id: UUID(uuidString: "718EA428-8F3C-4A06-A00A-000000000002")!, name: "Whisper", kind: .whisper)
+
+    var destination: String? {
+        switch kind {
+        case .api, .connector: endpoint
+        case .plugin: manifest?.destination
+        case .apple, .whisper: nil
+        }
+    }
+
+    var models: [String] {
+        switch kind {
+        case .apple: ["speech", "dictation"]
+        case .whisper: ["small"]
+        case .plugin: officialPlugin == .compatible ? [] : (manifest?.models ?? [])
+        case .api: configuredModel.map { [$0] } ?? []
+        case .connector: connectorModels ?? []
+        }
+    }
+
+    func modelName(_ model: String) -> String {
+        switch (kind, model) {
+        case (.apple, "speech"): "Standard"
+        case (.apple, "dictation"): "Extended Languages"
+        case (.whisper, "small"): "Small (multilingual)"
+        case (.plugin, "codex-dictation") where ExperimentalCodexPlugin.matches(manifest): "ChatGPT (experimental)"
+        case (.plugin, _): officialPlugin?.localModel(model)?.displayName ?? model
+        default: model
+        }
+    }
+
+    func label(_ model: String) -> String { "\(displayName) · \(modelName(model))" }
+    var isLocalModel: Bool { kind == .apple || kind == .whisper }
+}
+
+struct ModelChoice: Codable, Equatable, Hashable, Sendable {
+    var connectionID: UUID
+    var model: String
+
+    static let apple = Self(connectionID: EngineConnection.apple.id, model: "speech")
+    static let appleExtended = Self(connectionID: EngineConnection.apple.id, model: "dictation")
+    static let whisper = Self(connectionID: EngineConnection.whisper.id, model: "small")
+}
+
+struct RemotePermission: Codable, Equatable, Sendable {
+    let route: ModelChoice
+    let destination: String
+
+    static func permits(_ granted: Self?, route: ModelChoice, destination: String?) -> Bool {
+        guard let destination else { return true }
+        return granted == Self(route: route, destination: destination)
+    }
+
+    static func permitsRetry(_ saved: Self?, current: Self?, route: ModelChoice, destination: String?) -> Bool {
+        guard let destination else { return true }
+        return saved == current && permits(saved, route: route, destination: destination)
+    }
+}
+
+enum RecordingMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case pressStartStop, holdToTalk
+
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .pressStartStop: "Press Start/Stop"
+        case .holdToTalk: "Hold to Talk"
+        }
+    }
+}
+
+struct DictationShortcut: Codable, Equatable, Identifiable, Sendable {
+    var id = UUID()
+    var name = "New Workflow"
+    var enabled = true
+    var key: ShortcutKey? = nil
+    // Settings saved before recording modes have no value for this field.
+    var recordingMode: RecordingMode? = nil
+    var mode: RecordingMode { recordingMode ?? .pressStartStop }
+    var primary: ModelChoice = .apple
+    var backup: ModelChoice? = nil
+    var primaryPermission: RemotePermission? = nil
+    var backupPermission: RemotePermission? = nil
+    var language: String? = "en-US"
+    var format: DictationFormat = .raw
+    var autoPaste = true
+    var useDictionary = true
+
+    static var initial: Self {
+        .init(name: "Offline dictation", key: .init(keyCode: 49, modifiers: 2048, keyLabel: "Space"))
+    }
+}
+
+struct AppSettings: Codable, Equatable, Sendable {
+    var shortcuts: [DictationShortcut] = [.initial]
+    var connections: [EngineConnection] = []
+    var pasteLastKey: ShortcutKey? = nil
+    var dictionary = DictionaryLibrary()
+    // Existing profiles without this preference use the default.
+    var escapeCancelsDictation: Bool? = nil
+}

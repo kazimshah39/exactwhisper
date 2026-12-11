@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
 
+#include "cohere.h"
 #include "cohere_v2.h"
 #include "core/gpu_backend_pref.h"
 
@@ -19,9 +21,27 @@ namespace {
 constexpr size_t maxRequest = 8'192;  // includes LF
 constexpr off_t maxWAV = 24'000'000;
 constexpr size_t maxResponse = 1'000'000;
-constexpr off_t modelBytes = COHERE_MODEL_BYTES;  // from cohere-model-files.json
 constexpr int sampleRate = 16'000;
-NSString* const modelID = @"cohere-transcribe-2-nano-q8_0";
+
+enum class Backend { legacy, v2 };
+
+struct Model {
+    NSString* const identifier;
+    const off_t bytes;
+    const Backend backend;
+};
+
+// CMake binds each exact ID to its backend and pinned file size. Never infer
+// the model from a supplied path or fall back to a different model.
+const Model* allowedModel(id identifier) {
+    static const Model models[] = {
+#include "cohere_models.inc"
+    };
+    for (const Model& model : models) {
+        if ([model.identifier isEqual:identifier]) return &model;
+    }
+    return nullptr;
+}
 
 struct File {
     int fd;
@@ -88,7 +108,7 @@ NSDictionary* readRequest() {
     NSDictionary* request = object;
     NSNumber* version = request[@"version"];
     if (![version isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)version) == CFBooleanGetTypeID() ||
-        ![version isEqualToNumber:@1] || ![modelID isEqual:request[@"model"]] ||
+        ![version isEqualToNumber:@1] ||
         request.count != (request[@"language"] ? 5 : 4)) {
         return nil;
     }
@@ -154,11 +174,41 @@ bool readWAV(const char* path, std::vector<float>& samples, bool& silent) {
     return true;
 }
 
+NSString* transcribeLegacy(const char* model, const std::vector<float>& samples, const char* language) {
+    auto params = cohere_context_default_params();
+    params.verbosity = 0;
+    // Match ggml's reduction capability check. Without reductions, the legacy
+    // graph's tensor views can lose their Metal buffers across CPU/GPU splits.
+    // Use the same model on the CPU instead of attempting partial GPU offload.
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    params.use_gpu = [device supportsFamily:MTLGPUFamilyApple7] || [device supportsFamily:MTLGPUFamilyMetal3];
+    std::unique_ptr<cohere_context, decltype(&cohere_free)> context(cohere_init_from_file(model, params), cohere_free);
+    if (!context) return nil;
+    // A language mismatch in this backend normally substitutes a language.
+    // Refuse that if the GGUF carries a list rather than guessing for the user.
+    const int count = cohere_n_supported_languages(context.get());
+    if (count > 0) {
+        int i = 0;
+        for (; i < count; ++i) {
+            const char* supported = cohere_supported_language(context.get(), i);
+            if (supported && strcmp(supported, language) == 0) break;
+        }
+        if (i == count) return nil;
+    }
+    std::unique_ptr<char, decltype(&free)> text(
+        cohere_transcribe(context.get(), samples.data(), static_cast<int>(samples.size()), language), free);
+    return text ? [NSString stringWithUTF8String:text.get()] : nil;
+}
+
 NSString* transcribe() {
     NSDictionary* request = readRequest();
     id settings = request[@"settings"];
     NSString* language = languageCode(request[@"language"]);
-    if (!request || ![settings isKindOfClass:NSDictionary.class] || [settings count] != 1 || !language) return nil;
+    const Model* choice = allowedModel(request[@"model"]);
+    if (!choice || ![settings isKindOfClass:NSDictionary.class] || [settings count] != 1 || !language ||
+        (choice->backend == Backend::legacy && [language isEqualToString:@"auto"])) {
+        return nil;
+    }
     const char* model = localPath(settings[@"modelPath"], 512);
     const char* audio = localPath(request[@"audioPath"], PATH_MAX - 1);
     if (!model || !audio) return nil;
@@ -167,7 +217,7 @@ NSString* transcribe() {
     // Reject missing, mismatched-size or non-GGUF files before calling the loader.
     File gguf(model);
     char magic[4];
-    if (gguf.size() != modelBytes || pread(gguf.fd, magic, sizeof(magic), 0) != sizeof(magic) ||
+    if (gguf.size() != choice->bytes || pread(gguf.fd, magic, sizeof(magic), 0) != sizeof(magic) ||
         memcmp(magic, "GGUF", sizeof(magic)) != 0) {
         return nil;
     }
@@ -182,6 +232,7 @@ NSString* transcribe() {
         return nil;
     }
     crispasr_set_gpu_backend_pref("metal");
+    if (choice->backend == Backend::legacy) return transcribeLegacy(model, samples, language.UTF8String);
     auto params = cohere_v2_context_default_params();
     params.verbosity = 0;
     std::unique_ptr<cohere_v2_context, decltype(&cohere_v2_free)> context(

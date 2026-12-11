@@ -4,7 +4,7 @@
 
 1. Keep [fixed-reply.sh](fixed-reply.sh) somewhere you control. Make it executable with `chmod +x /absolute/path/to/fixed-reply.sh`.
 2. Copy [fixed-reply.manifest.json](fixed-reply.manifest.json) and replace its `executable` placeholder with the script’s actual absolute path. Leave `destination` set to `null`.
-3. In Syllaroute Settings → **Plugins**, choose **Install from File…** and select the copied manifest. Review the name, executable, and audio destination before installing. Assign **Fixed Reply Sample · fixed-reply** to a shortcut and use it in TextEdit. Expect `Syllaroute sample plugin is working.` regardless of what you say.
+3. In ExactWhisper Settings → **Plugins**, choose **Install from File…** and select the copied manifest. Review the name, executable, and audio destination before installing. Assign **Fixed Reply Sample · fixed-reply** to a shortcut and use it in TextEdit. Expect `ExactWhisper sample plugin is working.` regardless of what you say.
 
 This checks routing, not speech recognition. The script consumes one request but never reads the WAV or uses the network. There is no automatic download or update. Moving the executable breaks that connection until you install it with the correct path again.
 
@@ -46,7 +46,7 @@ Return `{"version":1,"text":""}` for valid silence, or `{"version":1,"error":"tr
 Install **OpenAI Compatible** from the project catalog, then open **Plugins → Installed** and choose **Add Connection…** under that plugin. Enter a name, full POST URL (for example `https://api.openai.com/v1/audio/transcriptions`), and one or more speech model IDs. An optional API key stays in Keychain; only that connection’s key is passed to the verified official executable. Choose a model in Workflows and approve its actual audio destination, separately for a backup. Older custom connections keep working until you explicitly move them.
 
 - The route requires HTTPS except for loopback. Literal `127.0.0.0/8` and IPv6 loopback are accepted over HTTP. HTTP `localhost` is sent to `127.0.0.1`. Redirects, embedded credentials, URL queries, and fragments are not supported. Use a service that accepts the key as an optional `Authorization: Bearer` header, not a query parameter.
-- Syllaroute sends multipart `file` (`dictation.wav`, `audio/wav`), `model`, `response_format=json`, and the base language code when set (for example `tr` for `tr-TR`). Automatic detection omits `language`. There are no dictionary hints or other context. TLS validation stays enabled; the request does not use cookies or shared credential storage.
+- ExactWhisper sends multipart `file` (`dictation.wav`, `audio/wav`), `model`, `response_format=json`, and the base language code when set (for example `tr` for `tr-TR`). Automatic detection omits `language`. There are no dictionary hints or other context. TLS validation stays enabled; the request does not use cookies or shared credential storage.
 - A successful response must contain a JSON string `text`. An empty string means valid silence. Other status codes are reported without the response body. Limits: WAV 24,000,000 bytes, response 1,000,000 bytes, 15 seconds of network inactivity, and 60 seconds per request. Check the service’s docs for any additional model, size, or retention rules.
 
 To try the route without a subscription or a real key, start the [loopback fixture](compatible-speech-fixture.py) on this Mac:

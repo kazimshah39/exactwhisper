@@ -41,7 +41,7 @@ class Fixture(BaseHTTPRequestHandler):
 
 def open_engines():
     engine.press('settings.section.engines')
-    engine.see('Built-in', 'Whisper · Small')
+    engine.see('Apple Speech', 'Whisper · Small')
 
 
 def progress_text():
@@ -63,7 +63,7 @@ def main():
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            subprocess.run(['open', '--env', f'SYLLAROUTE_QA_MODEL_PORT={server.server_port}', str(qa.APP)], check=True)
+            subprocess.run(['open', '--env', f'EXACTWHISPER_QA_MODEL_PORT={server.server_port}', str(qa.APP)], check=True)
             engine.wait_for_launch()
             open_engines()
             engine.see('Download required')
@@ -114,7 +114,7 @@ def main():
             qa.wait(lambda: not FILE.exists(), 'Confirmed removal left the file')
             engine.see('Download required')
             engine.press('settings.section.workflows')
-            engine.see('Primary: Download required')
+            engine.see('Download required')
             assert engine.settings()['shortcuts'][1]['primary'] == WHISPER
             assert set(FILE.parent.iterdir()) == before_folder
             print('Retry verified and installed the fixture; confirmed removal refreshed its workflow warning without changing the saved route.', flush=True)

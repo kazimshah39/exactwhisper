@@ -2,7 +2,8 @@
 """Exercise signed local releases and real reviewed weights in the isolated QA app.
 
 Usage: clean QA profile (including Models); supply --plugin PACKAGE_DIR=MODEL_DIRECTORY
-for each release. The HTTP fixture only serves the exact pinned model data from disk.
+for each release. For a multi-model package, the directory must contain every listed model's files.
+The HTTP fixture only serves the exact pinned model data from disk.
 """
 import argparse
 import json
@@ -15,18 +16,20 @@ from pathlib import Path
 
 import engine_settings_checks as engine
 import session_checks as qa
+from settings_helpers import plugin_title
 
 OUT = qa.QA / 'official-catalog'
 WHISPER = {'connectionID': '718EA428-8F3C-4A06-A00A-000000000002', 'model': 'small'}
 DEFINITIONS = {
-    'aa5b5f2d-069d-4517-b4e9-51379af85bf7': 'parakeet/model-files.json',
-    '61d6bab4-98bc-406a-b0fe-698df6d58419': 'cohere-local/cohere-model-files.json',
+    'parakeet-tdt-0.6b-v3': ('parakeet/model-files.json', 'TDT v3'),
+    'cohere-transcribe-2-nano-q8_0': ('cohere-local/cohere-model-files.json', 'Transcribe 2 Nano'),
+    'cohere-transcribe-2-q5_k': ('cohere-local/cohere-transcribe-2-model-files.json', 'Transcribe 2'),
 }
 
 
 def take(code=18):
     qa.activate(qa.TEXT)
-    start = qa.key(code, hold=110)
+    start = qa.key(code, hold=420)
     qa.event('recording', start)
     qa.key(code, hold=110)
     return qa.wait(lambda: next((event for event in qa.events(start) if event['event'] == 'result'), None),
@@ -51,10 +54,12 @@ def main():
         identifier, version = entry['id'], entry['version']
         name = f'{identifier}-{version}-arm64'
         payloads[f'/releases/download/plugin-{identifier}-v{version}/{name}'] = package / name
-        for asset in json.loads((qa.ROOT / 'PluginRegistry/plugins' / DEFINITIONS[identifier]).read_bytes()):
-            path = weights / asset['path']
-            assert path.stat().st_size == asset['bytes'], path
-            assets[f'/models/{identifier}/{asset["path"]}'] = path
+        for model in entry['models']:
+            definition, _ = DEFINITIONS[model]
+            for asset in json.loads((qa.ROOT / 'PluginRegistry/plugins' / definition).read_bytes()):
+                path = weights / asset['path']
+                assert path.stat().st_size == asset['bytes'], path
+                assets[f'/models/{identifier}/{model}/{asset["path"]}'] = path
 
     flags = {'model': 'slow', 'catalog': True}
     transfers = []
@@ -108,10 +113,10 @@ def main():
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            subprocess.run(['open', '--env', f'SYLLAROUTE_QA_CATALOG_PORT={server.server_port}',
-                            '--env', f'SYLLAROUTE_QA_MODEL_ASSET_PORT={server.server_port}',
-                            '--env', f'SYLLAROUTE_QA_EVIDENCE={qa.EVIDENCE}',
-                            '--env', f'SYLLAROUTE_QA_WAV={args.wav.resolve()}', str(qa.APP)], check=True)
+            subprocess.run(['open', '--env', f'EXACTWHISPER_QA_CATALOG_PORT={server.server_port}',
+                            '--env', f'EXACTWHISPER_QA_MODEL_ASSET_PORT={server.server_port}',
+                            '--env', f'EXACTWHISPER_QA_EVIDENCE={qa.EVIDENCE}',
+                            '--env', f'EXACTWHISPER_QA_WAV={args.wav.resolve()}', str(qa.APP)], check=True)
             engine.wait_for_launch()
             result = take(19)
             assert 'Whisper' in result['route'] and result['text'], result
@@ -122,52 +127,86 @@ def main():
             engine.press('settings.section.plugins')
             for index, entry in enumerate(entries):
                 identifier = entry['id']
-                model, = entry['models']
-                name = entry['name']
-                engine.press('plugins.tab.discover')
-                if index and 'catalog.retry' in engine.tree():
+                model, *alternatives = entry['models']
+                model_name = DEFINITIONS[model][1]
+                name = plugin_title(entry)
+                if index:
+                    qa.tool('click', qa.ID, 'plugins.tab.discover')
+                detail = f'catalog.detail.{identifier.upper()}'
+
+                def discover_state():
+                    page = engine.tree()
+                    return page if detail in page or 'catalog.retry' in page else None
+
+                if 'catalog.retry' in qa.wait(discover_state, f'{name}: catalog did not load'):
                     engine.press('catalog.retry')
-                store = engine.see(name, 'Official', 'On-device')
+                store = engine.see(detail, name, 'Official', 'On-device')
                 (OUT / 'local-discover.ax.txt').write_text(store)
-                review = f'catalog.review.{identifier.upper()}'
+                install = f'catalog.install.{identifier.upper()}'
                 before = len(downloads), len(transfers)
-                engine.press(review)
-                engine.see('Audio destination', 'On this Mac')
+                engine.press(detail)
+                engine.see('plugins.detail.title', install, 'Audio destination', 'On this Mac')
                 assert before == (len(downloads), len(transfers))
-                engine.press('catalog.confirmInstall')
+                engine.press(install)
                 action = f'model.download.{model}'
-                engine.see('Installed Plugins', action)
+                engine.see('plugins.detail.title', 'Download Model', action)
                 assert len(downloads) == before[0] + 1 and len(transfers) == before[1]
+                engine.press('plugins.detail.back')
+                engine.see('catalog.search', detail)
+                qa.tool('click', qa.ID, 'plugins.tab.installed')
+                installed = next(c for c in engine.settings()['connections'] if c['manifest']['id'] == identifier)
+                installed_detail = f"plugins.detail.{installed['id'].upper()}"
+                engine.see('Installed Plugins', installed_detail)
+                engine.press(installed_detail)
+                engine.see('plugins.detail.title', 'Download Model', action)
                 if index == 0:
                     engine.press(action)
                     engine.see(f'model.cancel.{model}')
                     engine.press(f'model.cancel.{model}')
                     engine.see(action)
-                    assert not (managed / identifier).exists()
+                    assert not (managed / identifier / model).exists()
                     flags['model'] = 'corrupt'
                     engine.press(action)
                     qa.wait(lambda: 'integrity check' in engine.tree(), 'Corrupt model was not rejected', timeout=70)
-                    assert not (managed / identifier).exists()
+                    engine.see('Retry Download', action)
+                    assert not (managed / identifier / model).exists()
                     print('Install did not download models. Cancel and same-size model corruption left nothing ready.', flush=True)
                 flags['model'] = 'valid'
                 engine.press(action)
-                qa.wait(lambda: 'Ready offline' in engine.tree(), 'Verified model did not become ready', timeout=120)
-                installed = next(c for c in engine.settings()['connections'] if c['manifest']['id'] == identifier)
-                assert (managed / identifier).is_dir()
+                ready = qa.wait(lambda: page if 'Ready offline' in (page := engine.tree()) else None,
+                                'Verified model did not become ready', timeout=120)
+                assert 'Automatic' not in ready, ready
+                assert (managed / identifier / model).is_dir()
+                for other in alternatives:
+                    engine.press(f'model.download.{other}')
+                    qa.wait(lambda: f'officialModel.remove.{other}' in engine.tree(),
+                            f'{other} did not become ready', timeout=180)
+                    assert (managed / identifier / other).is_dir()
+                engine.press('plugins.detail.back')
+                engine.see('Installed Plugins', installed_detail)
                 engine.press('settings.section.workflows')
                 engine.press('Edit Apple QA')
-                engine.choose('workflow.primary', f'{name} · {model}')
-                engine.see('Ready offline', 'Save Workflow')
+                engine.choose('workflow.primary', f'{name} · {model_name}')
+                engine.see('Save Workflow')
                 qa.activate(qa.ID)
                 try:
                     engine.press('Save Workflow')
                 except subprocess.CalledProcessError:
                     qa.tool('click', qa.ID, 'Save Workflow')
-                engine.see(f'Primary: {name} · {model}')
+                engine.see(f'{name} · {model_name}')
+                if alternatives:
+                    other = alternatives[0]
+                    engine.press('Edit Fixed QA')
+                    engine.choose('workflow.primary', f'{name} · {DEFINITIONS[other][1]}')
+                    engine.press('Save Workflow')
+                    assert engine.settings()['shortcuts'][1]['primary']['model'] == other
                 count = len(transfers), len(downloads)
                 flags['catalog'] = False
                 result = take()
                 assert name in result['route'] and re.search(args.transcript, result['text'], re.I), result
+                if alternatives:
+                    sibling = take(19)
+                    assert sibling['route'] == f'{name} · {DEFINITIONS[alternatives[0]][1]}' and re.search(args.transcript, sibling['text'], re.I), sibling
                 assert (len(transfers), len(downloads)) == count
                 if result['inserted']:
                     assert re.search(args.transcript, qa.text(), re.I), qa.text()
@@ -178,19 +217,29 @@ def main():
                 print(f'{name} transcribed real speech without any catalog or model requests: {result["text"]}', flush=True)
                 qa.activate(qa.ID)
                 engine.press('settings.section.plugins')
-                engine.press('plugins.tab.installed')
-                engine.see(f'officialModel.remove.{model}')
+                engine.see('Installed Plugins', installed_detail)
+                engine.press(installed_detail)
+                engine.see('plugins.detail.title', f'officialModel.remove.{model}')
                 engine.press(f'officialModel.remove.{model}')
-                engine.see('Workflows keep their model choice')
+                engine.see('Workflows keep their model choice', 'Apple QA')
                 engine.press('officialModel.confirmRemove')
-                engine.see(action)
-                assert not (managed / identifier).exists()
+                engine.see('Download Model', action)
+                engine.press('plugins.detail.back')
+                engine.see('Installed Plugins', installed_detail)
+                assert not (managed / identifier / model).exists()
+                assert all((managed / identifier / other).is_dir() for other in alternatives)
                 assert engine.settings()['shortcuts'][0]['primary']['connectionID'] == installed['id']
                 assert not list(managed.glob('.staging-*'))
+                if alternatives:
+                    sibling = take(19)
+                    assert sibling['route'] == f'{name} · {DEFINITIONS[alternatives[0]][1]}' and re.search(args.transcript, sibling['text'], re.I), sibling
+                    assert (len(transfers), len(downloads)) == count
+                    qa.activate(qa.ID)
                 flags['catalog'] = True
-            assert engine.settings()['shortcuts'][1]['primary'] == WHISPER
+            if not any(len(entry['models']) > 1 for entry in entries):
+                assert engine.settings()['shortcuts'][1]['primary'] == WHISPER
             assert len(downloads) == len(entries)
-            print('Removed both model downloads without changing workflow assignments.', flush=True)
+            print('Removed each selected download without changing its workflow or breaking a sibling model.', flush=True)
         except BaseException:
             (OUT / 'local-failure.ax.txt').write_text(engine.tree())
             raise

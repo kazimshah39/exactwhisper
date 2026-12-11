@@ -1,38 +1,73 @@
-name: Syllaroute
+name: ExactWhisper
 options:
   deploymentTarget:
     macOS: "26.0"
 targets:
-  Syllaroute:
+  ExactWhisper:
     type: application
     platform: macOS
     sources:
-      - Syllaroute
+      - ExactWhisper
+      # Optional user-supplied artwork for local builds only.
+      - path: build/LocalBrand/Cohere.xcassets
+        buildPhase: resources
+        optional: true
+      - path: build/LocalBrand/Codex.xcassets
+        buildPhase: resources
+        optional: true
       - path: PluginRegistry/plugins/parakeet/model-files.json
         buildPhase: resources
       - path: PluginRegistry/plugins/cohere-local/cohere-model-files.json
         buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-2-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-2-q8_0-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-03-2026-q4_k-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-03-2026-q5_0-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-03-2026-q6_k-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/cohere-local/cohere-transcribe-03-2026-q8_0-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/parakeet/parakeet-ultra-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/parakeet/fluid-speech-pro-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/parakeet/fluid-speech-mini-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/parakeet/parakeet-v2-model-files.json
+        buildPhase: resources
+      - path: PluginRegistry/plugins/parakeet/nemotron-streaming-model-files.json
+        buildPhase: resources
     info:
-      path: build/Generated/Syllaroute-Info.plist
+      path: build/Generated/ExactWhisper-Info.plist
       properties:
-        CFBundleDisplayName: $(SYLLAROUTE_DISPLAY_NAME)
+        CFBundleDisplayName: $(EXACTWHISPER_DISPLAY_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
-        SyllaroutePluginRepository: $(SYLLAROUTE_PLUGIN_REPOSITORY)
-        SyllaroutePluginCatalogURL: $(SYLLAROUTE_PLUGIN_CATALOG_URL)
-        NSMicrophoneUsageDescription: Syllaroute uses your microphone only during dictation you start with a shortcut.
-        NSSpeechRecognitionUsageDescription: Syllaroute uses on-device Apple speech recognition to transcribe dictation.
+        ExactWhisperPluginRepository: $(EXACTWHISPER_PLUGIN_REPOSITORY)
+        ExactWhisperPluginCatalogURL: $(EXACTWHISPER_PLUGIN_CATALOG_URL)
+        NSMicrophoneUsageDescription: ExactWhisper uses your microphone only during dictation you start with a shortcut.
+        NSSpeechRecognitionUsageDescription: ExactWhisper uses on-device Apple speech recognition to transcribe dictation.
+    entitlements:
+      path: build/Generated/ExactWhisper.entitlements
+      properties:
+        com.apple.security.device.audio-input: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.kazim.syllaroute
-        SYLLAROUTE_PLUGIN_REPOSITORY: kazimshah39/syllaroute
-        SYLLAROUTE_PLUGIN_CATALOG_URL: https://raw.githubusercontent.com/kazimshah39/syllaroute/main/PluginRegistry/catalog-v1.json
-        SYLLAROUTE_DISPLAY_NAME: Syllaroute
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.kazim.exactwhisper
+        EXACTWHISPER_PLUGIN_REPOSITORY: kazimshah39/exactwhisper
+        EXACTWHISPER_PLUGIN_CATALOG_URL: https://raw.githubusercontent.com/kazimshah39/exactwhisper/main/PluginRegistry/full-models/catalog-v1.json
+        EXACTWHISPER_DISPLAY_NAME: ExactWhisper
         ARCHS: arm64
         SWIFT_VERSION: "6.0"
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.1.1"
+        CURRENT_PROJECT_VERSION: "6"
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
     scheme:
