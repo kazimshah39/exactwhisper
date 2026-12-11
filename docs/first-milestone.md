@@ -11,7 +11,7 @@ This is a product brief. Follow the research and planning workflow in [AGENTS.md
 
 ## Mac app installation
 
-Use one Apple-notarized drag-to-Applications download for Apple Silicon and macOS 26 or later. Link to the app’s versioned DMG from the README, not the shared GitHub Releases page. Keep building from source a developer option and plugins separate from the installer. Treat the first public download as a preview, with no supported migration from private development builds.
+Use one Apple-notarized drag-to-Applications download for Apple Silicon and macOS 26 or later. Link to the app’s versioned DMG from the README, not the shared GitHub Releases page. Keep building from source a developer option and plugins separate from the installer. The first public release does not support migration from private development builds.
 
 The default offline workflow guides the user through microphone access, Apple Speech setup if needed, and one dictation whose result is available in History. Paste at the cursor is optional and no online account is required. See the [app release guide](app-release.md).
 
