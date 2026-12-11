@@ -20,9 +20,11 @@ python3 -I scripts/plugin_catalog.py release <plugin-uuid> <version> \
   --identity '<Developer ID Application identity>' --notary-profile '<keychain profile>'
 ```
 
-The command builds and runs the loopback test for **OpenAI Compatible** from the reviewed commit. For any other plugin, first build its standalone executable from that same commit in a separate environment without signing or GitHub credentials, review `otool -L` for system-only libraries, and pass `--binary /absolute/path/to/reviewed-executable`. The release Mac does not run contributor build scripts.
+The command builds and runs the loopback test for **OpenAI Compatible**. For a community plugin or any other plugin without a built-in recipe, build and test the standalone executable from the exact reviewed commit on public `main` in a separate environment without signing or GitHub credentials. Check `otool -L` for system-only libraries. Add `--binary /absolute/path/to/reviewed-executable` to the command above. The release Mac does not run contributor build scripts.
 
 The command checks the binary, signs and notarizes it, and publishes a `plugin-<uuid>-v<version>` release in the main repo without marking it **Latest**. It checks the anonymously downloaded bytes and notarization before changing that plugin’s entry in Discover. The other listings stay in place. A rerun with the same version and commit can finish an interrupted release without replacing its asset. If bytes or metadata must change after publication, release a new version.
+
+For updates, keep the same plugin UUID and increase the version. Discover offers the new version to users who haven’t installed it. Installed community plugins are not updated automatically; the in-app **Update Plugin** button is for eligible official plugins only.
 
 `package --qa` still makes local fixtures only. `audit-release` checks a catalog against already downloaded files without installing anything. To withdraw a listing, remove it from the live catalog; installed copies are not silently uninstalled.
 
