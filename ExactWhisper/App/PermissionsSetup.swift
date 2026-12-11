@@ -19,7 +19,6 @@ final class PermissionsSetup {
         var microphone: Access = .missing
         var accessibility: Access = .missing
         var keyboard: Access?
-        var needsSetup: Bool { microphone != .granted || accessibility != .granted || keyboard.map { $0 != .granted } == true }
         var needsRestart: Bool { microphone == .restart || accessibility == .restart || keyboard == .restart }
     }
 
@@ -171,8 +170,9 @@ struct PermissionsSetupView: View {
             if let error = setup.relaunchError { Text(error).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button(setup.status.needsSetup ? "Not Now" : "Done", action: setup.close)
-                    .keyboardShortcut(setup.status.needsSetup ? .cancelAction : .defaultAction)
+                let canContinue = setup.status.microphone == .granted && !setup.status.needsRestart
+                Button(canContinue ? "Done" : "Not Now", action: setup.close)
+                    .keyboardShortcut(canContinue ? .defaultAction : .cancelAction)
                 if setup.status.needsRestart {
                     Button("Quit & Relaunch", action: setup.relaunch).disabled(busy)
                 }

@@ -2,7 +2,19 @@
 
 A lightweight, shortcut-first macOS dictation app for Apple Silicon. Switch from on-device dictation to an engine you’ve configured by pressing a different shortcut.
 
-The app is available to build from source. There’s no app download; published speech plugins can be installed from inside ExactWhisper.
+**Requires an Apple Silicon Mac with macOS 26 or later.**
+
+## Install ExactWhisper
+
+The first public app download is in preparation. Until it’s posted, you can [build from source](#build-from-source). Releases labeled `plugin-…` are not app installers.
+
+### Try your first dictation
+
+1. Open ExactWhisper and choose **Allow Microphone**. Paste at the cursor uses Accessibility and is optional. The default shortcut doesn’t need Input Monitoring.
+2. In **Workflows**, use **Set Up Apple Speech** if prompted. macOS may need to download the language files. You don’t need an account or a plugin.
+3. Press **Option–Space**, say a short sentence, then press **Option–Space** again. Open **History** to see and copy what you said, even if paste at the cursor is off.
+
+Closing Settings hides the Dock icon without stopping dictation. Reopen ExactWhisper from Applications or Spotlight to see Settings. Use **Quit ExactWhisper** to stop it.
 
 ## Features
 
@@ -13,9 +25,9 @@ The app is available to build from source. There’s no app download; published 
 - **Personal dictionary.** Correct misheard words on your Mac after transcription. Import or export FluidVoice-compatible replacement files.
 - **Recover failed recordings.** Recovery is always on and keeps up to 20 failed recordings for 24 hours by default. Use its gear to change limits, retention, and the default engine for manual retries. Automatic backup engines are set separately in Workflows.
 
-## Run locally
+## Build from source
 
-Requires an Apple Silicon Mac with macOS 26 or later, Xcode 26, and XcodeGen. No model downloads or third-party Swift packages are needed for this build.
+Developers need Xcode 26 and XcodeGen in addition to the Mac requirements above. No model downloads or third-party Swift packages are needed to build.
 
 ```sh
 xcodegen generate
@@ -25,24 +37,11 @@ xcodebuild -project ExactWhisper.xcodeproj -scheme ExactWhisper \
 open build/DerivedData/Build/Products/Debug/ExactWhisper.app
 ```
 
-Opening ExactWhisper shows Settings and its Dock icon. Closing Settings hides the icon without stopping dictation. Open the app again from Finder or Spotlight to get the same Settings window. Use **Quit ExactWhisper** to stop the app. ExactWhisper has no menu-bar status icon.
-
-1. Allow microphone access to record. In **General → Permissions**, you can also enable paste at the cursor or grant Input Monitoring if your shortcut needs it.
-2. In **Workflows → New Workflow**, pick a shortcut, model, and language. The Engine menu shows only ready choices. Use **Set Up Apple Speech…** to prepare **Standard** for English or French, or **Extended Languages** for Turkish and other supported languages. **Ready offline** means it’s ready on this Mac. macOS manages those files. **Plugins → Installed → Apple Speech** lets you check readiness, set up languages, or release a language reservation.
-3. Use **Get More Models…** to open Plugins without losing your edits. For Parakeet or Cohere Transcribe (Local), install the plugin and download the model on its **Installed** page. Each workflow picks its own model. For a new online engine, a note beside **Save Workflow** shows where saving lets the shortcut send recordings. Press the shortcut once to start and again to stop; press **Escape** to cancel. For **Hold to Talk**, backup engines, and text options, open **More Options**. If ExactWhisper can’t safely paste, use **Paste Last Dictation** or copy from Settings.
-4. Use **Plugins → Discover** to browse reviewed speech plugins, or **Installed → Install from File…** to review a trusted manifest. To update an official plugin, open its page and press **Update Plugin**. This keeps your workflows and downloads. OpenAI Compatible supports multiple named servers and transcription models. Older custom connections keep working and can be moved after installing the plugin. In **Dictionary → Add Word**, enter the wrong word and the correct word. Use **… → Import…** to load replacements from a FluidVoice dictionary JSON.
-
-See the [speech connection examples](Examples/README.md) for manual plugin setup.
-
-### Moving from an earlier build
-
-Quit the earlier app before opening ExactWhisper. On first launch, ExactWhisper copies your workflows, dictionary, managed plugins, model files, and unexpired Recovery recordings into its own profile. It leaves the original profile intact and does not broaden any permission to upload audio. If a copy fails, fix the storage issue and reopen ExactWhisper to retry. An existing ExactWhisper profile is never replaced.
-
-macOS treats ExactWhisper as a new app. Grant Microphone access when asked, and review Accessibility and Input Monitoring under **General → Permissions** if you use paste or global shortcuts. If an API key cannot be copied quietly from Keychain, find the affected connection under **Plugins → Installed**, edit it, and enter the key again. Manually installed plugins still use the executable you selected; keep it in place or review a fresh manifest if you move it.
+See the [app release guide](docs/app-release.md) for making a signed installer.
 
 ## Speech plugins
 
-**Plugins → Discover** lists Parakeet, Cohere Transcribe (Local), OpenAI Compatible, and [Codex Dictation](PluginRegistry/plugins/codex-dictation/), an experimental plugin that uses a file-backed Codex sign-in. Published plugins are available on [GitHub Releases](https://github.com/kazimshah39/exactwhisper/releases). See the [plugin guide](PluginRegistry/README.md) for manual setup and contributions.
+**Plugins → Discover** lists Parakeet, Cohere Transcribe (Local), OpenAI Compatible, and [Codex Dictation](PluginRegistry/plugins/codex-dictation/), an experimental plugin that uses a file-backed Codex sign-in. For local plugins, install the plugin and download a model from its **Installed** page before choosing it in a workflow. See the [speech connection examples](Examples/README.md) for manual setup and the [plugin guide](PluginRegistry/README.md) for contributions.
 
 ## Licensing
 

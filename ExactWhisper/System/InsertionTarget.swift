@@ -179,6 +179,12 @@ final class InsertionTarget {
         }
     }
 
+    static func allowsDestination(_ purpose: Purpose, bundleID: String?, terminal: Bool) -> Bool {
+        // A terminal can switch panes without changing its window, title, or AX field.
+        // The explicit Paste Last shortcut can still use the terminal's current pane.
+        purpose == .explicit || (!terminal && bundleID != "com.mitchellh.ghostty")
+    }
+
     private static func focusedSnapshot(for purpose: Purpose, tracksDocument: Bool = false) -> Snapshot? {
         guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
               let app = NSWorkspace.shared.frontmostApplication,
@@ -282,7 +288,8 @@ final class InsertionTarget {
                                hasWindowMarker: document?.isEmpty == false || title?.isEmpty == false || webURL != nil,
                                modal: modal) { method = nil }
         }
-        guard app == NSWorkspace.shared.frontmostApplication, !IsSecureEventInputEnabled() else { return nil }
+        guard allowsDestination(purpose, bundleID: app.bundleIdentifier, terminal: terminal),
+              app == NSWorkspace.shared.frontmostApplication, !IsSecureEventInputEnabled() else { return nil }
         return Snapshot(application: app, window: window, element: focus, method: method, role: role,
                         document: document, title: title, webArea: webArea, webURL: webURL, editableFocus: editableFocus,
                         focusConfirmed: focusConfirmed, modal: modal, protectedFocus: protectedFocus, terminal: terminal)

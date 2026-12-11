@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Bindable var controller: DictationController
     @Bindable var permissions: PermissionsSetup
     @State private var page: SectionName = .workflows
+    @AppStorage("completedFirstDictation") private var completedFirstDictation = false
     @State private var settingsVisible = true
     @State private var readiness = ModelReadiness()
     @State private var pluginStore = PluginStoreState()
@@ -67,6 +68,9 @@ struct SettingsView: View {
         }
         .onChange(of: controller.settings.shortcuts) { _, _ in permissions.refresh() }
         .onChange(of: controller.settings.pasteLastKey) { _, _ in permissions.refresh() }
+        .onChange(of: controller.lastResult) { _, result in
+            if result != nil { completedFirstDictation = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             if (notification.object as? NSWindow)?.identifier?.rawValue == "ExactWhisper.Settings" { settingsVisible = false }
         }
@@ -122,6 +126,9 @@ struct SettingsView: View {
 
     private var workflows: some View {
         Form {
+            if let starter = starterWorkflow {
+                Section("Try your first dictation") { starterSteps(starter) }
+            }
             Section {
                 ForEach(controller.settings.shortcuts) { item in
                     HStack {
@@ -156,6 +163,57 @@ struct SettingsView: View {
                 Section("Current dictation") { LabeledContent(notice.label, value: engine) }
             }
         }.formStyle(.grouped)
+    }
+
+    private var starterWorkflow: DictationShortcut? {
+        guard !completedFirstDictation, controller.history.entries.isEmpty, controller.lastResult == nil,
+              controller.settings.shortcuts.count == 1, let workflow = controller.settings.shortcuts.first,
+              workflow.enabled, workflow.key != nil,
+              workflow.primary.connectionID == EngineConnection.apple.id else { return nil }
+        return workflow
+    }
+
+    @ViewBuilder private func starterSteps(_ workflow: DictationShortcut) -> some View {
+        let selection = ModelReadiness.Selection(choice: workflow.primary, language: workflow.language)
+        let status = readiness.status(selection)
+        if permissions.status.microphone != .granted {
+            Text("Allow microphone access so ExactWhisper can record when you use your shortcut.")
+            Button("Set Up Microphone…", action: permissions.open)
+                .accessibilityIdentifier("starter.microphone")
+        } else if status.canDownload || status.showsDownloadActivity {
+            Text("Set up Apple Speech for \(workflow.languageLabel). macOS downloads any missing files. No account or plugin is needed.")
+            if status.showsDownloadActivity { ModelStatusLabel(status: status) }
+            if case let .downloadFailed(_, reason) = status {
+                Text(reason).foregroundStyle(.secondary)
+            }
+            ModelDownloadAction(controller: controller, readiness: readiness, selection: selection,
+                                setupLabel: starterDownloadTitle(status))
+        } else if !status.isReadyOffline {
+            if case .unavailable = status {
+                Text("Apple Speech isn’t ready for \(workflow.languageLabel). Edit the workflow to choose another language or model.")
+                Button("Edit Workflow…") { editor = workflow }
+            } else {
+                Text("Checking Apple Speech…").foregroundStyle(.secondary)
+            }
+        } else if let problem = controller.problems[workflow.id] {
+            Text(problem)
+            Button("Edit Workflow…") { editor = workflow }
+        } else if let key = workflow.key {
+            if workflow.mode == .holdToTalk {
+                Text("Hold \(key.label), say a short sentence, then release. Find the text in History.")
+            } else {
+                Text("Press \(key.label), say a short sentence, then press it again. Find the text in History.")
+            }
+            if permissions.status.accessibility != .granted {
+                Text("You can try dictation without turning on paste at the cursor.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func starterDownloadTitle(_ status: ModelStatus) -> String {
+        if case .downloadFailed = status { return "Try Setup Again" }
+        return "Set Up Apple Speech"
     }
 
     private var general: some View {

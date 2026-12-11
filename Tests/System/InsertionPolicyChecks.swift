@@ -54,6 +54,11 @@ struct InsertionPolicyChecks {
         precondition(fallback(.explicit) && fallback(.explicit, window: false, child: true, element: true))
         precondition(!fallback(.explicit, window: false))
         precondition(!fallback(.automatic, marker: true, modal: true) && !fallback(.explicit, modal: true))
+        let ghostty = "com.mitchellh.ghostty"
+        precondition(!Target.allowsDestination(.automatic, bundleID: ghostty, terminal: false))
+        precondition(!Target.allowsDestination(.automatic, bundleID: nil, terminal: true))
+        precondition(Target.allowsDestination(.explicit, bundleID: ghostty, terminal: true))
+        precondition(Target.allowsDestination(.automatic, bundleID: "com.apple.TextEdit", terminal: false))
 
         func late(_ waiting: Bool = true, active: Bool = true, app: Bool = true, window: Bool = true,
                   document: Bool = true, editable: Bool = true, modal: Bool = false) -> Bool {
