@@ -10,26 +10,21 @@ Submit source to the **main ExactWhisper repository**, not a binary or a separat
 
 Reviewers check source and dependencies, licensing, exact audio destination and retention, authorized provider access, credentials, and a reproducible build. Review consent, failure handling and the protocol limits. A merged PR is not a release.
 
-## Maintainer release (not performed by CI)
+## Maintainer release
 
-1. Build the standalone executable from the reviewed commit on a separate build environment without release secrets. Check its source/dependencies and `otool -L` output; bundle no third-party loaders, scripts or dylibs. Save the reviewed commit SHA for the release notes. Sign only that build on the trusted release Mac. Pass the approved Developer ID Application identity and a Keychain notarization profile, not credentials in command-line flags:
+A maintainer runs one command on the trusted Apple Silicon release Mac after review. It needs Xcode, Python 3, `gh` signed in with repo write access, the Developer ID Application identity, and a `notarytool` Keychain profile. It publishes to GitHub and Discover; it does not install anything or run on merge.
 
-   ```sh
-   python3 scripts/plugin_catalog.py package \
-     PluginRegistry/community-v1/<uuid>.json /absolute/path/to/reviewed-binary 1.0.0 \
-     --identity '<Developer ID Application identity>' --notary-profile '<keychain profile>' \
-     --out build/plugin-release
-   ```
+```sh
+python3 -I scripts/plugin_catalog.py release <plugin-uuid> <version> \
+  --revision <reviewed-full-commit-sha-on-public-main> \
+  --identity '<Developer ID Application identity>' --notary-profile '<keychain profile>'
+```
 
-   For later releases pass `--previous-feed /path/to/current/catalog-v1.json` to preserve the other entries and require a new version for this plugin. The tool checks the architecture and team, signs with hardened runtime, waits for successful notarization, and writes the exact asset, receipt and size/hash metadata. Apple cannot staple a ticket to a standalone binary; keep the notarization receipt and use online Gatekeeper assessment before releasing. `--qa` skips notarization and writes a separately named local fixture; never publish its output. The command never uploads to GitHub.
-2. On the **same project repository**, draft a release tagged `plugin-<uuid>-v<version>` at the reviewed commit. Upload the exact signed asset as `<uuid>-<version>-arm64` before publishing. Do not mark a plugin release as **Latest** (`gh release create --latest=false`). Enable immutable releases if available; publish a new version rather than replacing bytes. After the release is accessible, publish the generated `catalog-v1.json` at the project's fixed HTTPS URL (without redirects). Downloads derive their URLs from the configured GitHub owner/repo and the versioned identity, not a contributor-supplied URL. The app validates size, SHA-256, and the expected Developer ID team and binary identifier before installing.
-3. The build settings in [`project.yml`](../project.yml) bake the project repository and fixed HTTPS feed into the signed app; users can't change the feed. Check the feed against the exact staged files, then repeat with the anonymously downloaded files after publishing the assets:
+The command builds and runs the loopback test for **OpenAI Compatible** from the reviewed commit. For any other plugin, first build its standalone executable from that same commit in a separate environment without signing or GitHub credentials, review `otool -L` for system-only libraries, and pass `--binary /absolute/path/to/reviewed-executable`. The release Mac does not run contributor build scripts.
 
-   ```sh
-   python3 -I scripts/plugin_catalog.py audit-release PluginRegistry/full-models/catalog-v1.json /path/to/plugin-files
-   ```
+The command checks the binary, signs and notarizes it, and publishes a `plugin-<uuid>-v<version>` release in the main repo without marking it **Latest**. It checks the anonymously downloaded bytes and notarization before changing that plugin’s entry in Discover. The other listings stay in place. A rerun with the same version and commit can finish an interrupted release without replacing its asset. If bytes or metadata must change after publication, release a new version.
 
-   This checks reviewed metadata, size, SHA-256, architecture, signing identity, and Apple notarization without installing or running a plugin. Verify the public listing in signed QA on a separate profile before updating the daily build. To withdraw a release, remove its entry from the feed; installed copies are not silently uninstalled.
+`package --qa` still makes local fixtures only. `audit-release` checks a catalog against already downloaded files without installing anything. To withdraw a listing, remove it from the live catalog; installed copies are not silently uninstalled.
 
 ## Official plugins
 
@@ -43,4 +38,4 @@ OpenAI Compatible’s `destination: null` is a registry placeholder: Discover di
 
 ## Public catalog
 
-The [production catalog URL](https://raw.githubusercontent.com/kazimshah39/exactwhisper/main/PluginRegistry/full-models/catalog-v1.json) and [plugin release location](https://github.com/kazimshah39/exactwhisper/releases) are configured in `project.yml`. The checked-in feed names signed ExactWhisper packages; publish the listed assets before exposing the feed. The expanded catalog lists seven Cohere models and six Parakeet models. Build 6 and later use `full-models/catalog-v1.json` so they can see the expanded releases. Keep the previous `catalog-v1.json` pinned to the last releases it can read; adding unfamiliar model IDs there would break Discover on build 5. Both feeds use the same schema, release location, and signed installer. No settings migration is needed. When ExactWhisper copies a profile from an earlier build, it moves known older model layouts into the per-model folders in the copy only. The host still verifies those model files before use. Manual import remains independent of the feed. App installers follow the separate [Mac app release guide](../docs/app-release.md). See [Apple’s notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) and [GitHub’s release guidance](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository).
+Discover reads [`full-models/catalog-v1.json`](https://raw.githubusercontent.com/kazimshah39/exactwhisper/main/PluginRegistry/full-models/catalog-v1.json). It downloads signed executables from the [same repository’s GitHub Releases](https://github.com/kazimshah39/exactwhisper/releases), and checks size, SHA-256, signing team, and binary identifier before installing. The older catalog is not updated by this command. Manual installation stays separate. App installers follow the [Mac app release guide](../docs/app-release.md).
