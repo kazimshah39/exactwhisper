@@ -4,17 +4,10 @@ First-party ExactWhisper transcription executable for Apple Silicon, macOS 26+. 
 
 ```sh
 workdir=$(mktemp -d)
-xcrun swiftc -swift-version 6 -warnings-as-errors -O -target arm64-apple-macos26.0 \
-  -o "$workdir/openai-compatible" \
-  PluginRegistry/plugins/openai-compatible/OpenAICompatiblePlugin.swift \
-  ExactWhisper/Plugins/CompatibleAPI.swift ExactWhisper/Plugins/SpeechRouteSupport.swift
+bash PluginRegistry/plugins/openai-compatible/build.sh "$workdir/openai-compatible"
 ```
 
-Run the synthetic loopback check (no account, real key, app install, or app permissions needed):
-
-```sh
-/usr/bin/python3 -I PluginRegistry/plugins/openai-compatible/check.py "$workdir/openai-compatible"
-```
+This also runs the synthetic loopback check. It needs no account, real key, app install, or app permissions. The [maintainer release command](../../README.md#maintainer-release) uses this same build recipe.
 
 ## Connection
 
