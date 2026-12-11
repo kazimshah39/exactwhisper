@@ -86,7 +86,7 @@ def main():
             assert requests == ['/catalog.json', '/catalog.json'], requests
             assert not engine.settings()['connections']
             engine.press(install)
-            engine.see('plugin.package.error', 'failed verification', 'Nothing was installed', install)
+            engine.see('plugins.detail.message', 'failed verification', 'Nothing was installed', install)
             assert not engine.settings()['connections'] and not list(catalog.glob('*'))
             engine.press('plugins.detail.back')
             print('Offline retry, compatibility, review on detail, and tampered bytes rejection passed.', flush=True)
@@ -99,7 +99,7 @@ def main():
             engine.press(detail)
             engine.see(install)
             engine.press(install)
-            engine.see('plugin.package.error', 'publisher signature could not be verified', install)
+            engine.see('plugins.detail.message', 'publisher signature could not be verified', install)
             assert not engine.settings()['connections'] and not list(catalog.glob('*'))
             engine.press('plugins.detail.back')
             print('A matching hash with a valid Developer ID signature for the wrong identifier was rejected.', flush=True)

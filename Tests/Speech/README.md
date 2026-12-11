@@ -20,6 +20,15 @@ bash Tests/Speech/run.sh offline
 
 Before `check` or `offline`, copy a verified [Whisper Small model](https://huggingface.co/ggerganov/whisper.cpp/blob/80da2d8bfee42b0e836fc3a9890373e5defc00a6/ggml-small.bin) (488 MB) to `build/speech-qa/installed-ggml-small.bin`. Its SHA-256 is `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b`. The QA runner also accepts a locally built `build/speech-qa/whisper-build/bin/whisper-cli`. Otherwise, QA uses the standard Apple Silicon Homebrew CLI at `/opt/homebrew/opt/whisper.cpp/bin/whisper-cli`.
 
+## Imported files
+
+```sh
+bash Tests/Speech/run.sh file /path/to/media.mp4 decode-only
+bash Tests/Speech/run.sh file /path/to/recording.opus en-US
+```
+
+These commands verify the production media decoder, its duration guard, and rejection of a removed source. The second also runs Apple Speech Standard with an installed language model. To use a local executable instead, pass `LANGUAGE MODEL PLUGIN MODEL_PATH` after the file path. The command runs with network access blocked for the checker and its subprocesses. It reports character counts, not transcript text, and removes temporary audio after the check.
+
 ## What was verified
 
 M4 Pro, macOS 26.7.3 (25G342), Xcode 26.5, Homebrew whisper.cpp 1.9.6. `check` and `offline` exited 0. QA denies network access to the transcription executable and its child process; a direct HTTPS test fails under that profile and succeeds outside it. Apple system services aren't sandboxed by the QA profile; the on-device-only behavior of the two Apple modules is separately documented by Apple. The check covers real English recognition on all three engines, unreadable WAVs, empty/digital-silence WAVs, malformed language values, missing Whisper prerequisites, unsupported Apple assets, cancellation, and temporary Whisper output cleanup.

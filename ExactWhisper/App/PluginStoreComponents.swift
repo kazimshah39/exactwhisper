@@ -142,6 +142,7 @@ struct PluginDetailHeader: View {
     let summary: String?
     let artwork: PluginArtwork
     let badges: [String]
+    var notice: PageNotice?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -149,8 +150,8 @@ struct PluginDetailHeader: View {
                 PluginArtwork(official: artwork.official, network: artwork.network, size: 60,
                               experimentalCodex: artwork.experimentalCodex, builtInSpeech: artwork.builtInSpeech)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(name).font(.title.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)
-                        .help(name).accessibilityAddTraits(.isHeader).accessibilityIdentifier("plugins.detail.title")
+                    SettingsHeading(title: name, titleFont: .title.weight(.semibold), notice: notice,
+                                    identifier: "plugins.detail.message", titleIdentifier: "plugins.detail.title")
                     Text(byline).font(.callout).foregroundStyle(.secondary)
                 }
             }

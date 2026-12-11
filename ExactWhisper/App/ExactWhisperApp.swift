@@ -15,6 +15,7 @@ enum ExactWhisperApp {
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private static let settingsMinimum = NSSize(width: 790, height: 600)
     private let controller = DictationController()
+    private let fileTranscription = FileTranscription()
     private lazy var permissions = PermissionsSetup(controller: controller)
     private var settingsWindow: NSWindow?
     private let indicator = DictationIndicator()
@@ -39,9 +40,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard controller.busy else { return .terminateNow }
+        guard controller.busy || fileTranscription.phase != nil else { return .terminateNow }
         controller.stop()
+        fileTranscription.cancel()
         Task {
+            await fileTranscription.waitForFinish()
             while controller.busy { try? await Task.sleep(for: .milliseconds(50)) }
             sender.reply(toApplicationShouldTerminate: true)
         }
@@ -81,8 +84,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let minimum = Self.settingsMinimum
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: minimum),
             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-        let host = NSHostingController(rootView: SettingsView(controller: controller, permissions: permissions)
-            .frame(minWidth: minimum.width, minHeight: minimum.height))
+        let host = NSHostingController(rootView: SettingsView(controller: controller, permissions: permissions,
+            fileTranscription: fileTranscription).frame(minWidth: minimum.width, minHeight: minimum.height))
         host.sizingOptions = [.minSize]
         window.contentViewController = host
         window.title = "ExactWhisper Settings"

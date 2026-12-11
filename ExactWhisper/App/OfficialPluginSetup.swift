@@ -54,7 +54,7 @@ struct OfficialModelSetup: View {
                 ModelDownloadAction(controller: controller, readiness: readiness, selection: selection, prominent: model == models.first)
                 if let action = readiness.removalTitle(selection) {
                     Button(action, role: .destructive) { removal = selection }
-                        .disabled(controller.busy || controller.changingModelStorage)
+                        .disabled(controller.busy || controller.transcribingFile || controller.changingModelStorage)
                         .accessibilityLabel("Remove download for \(model.displayName)")
                         .accessibilityIdentifier("officialModel.remove.\(model.rawValue)")
                 }
@@ -98,9 +98,9 @@ struct OfficialModelSetup: View {
                     removal = nil
                     Task {
                         do { try await readiness.remove(selection, controller: controller) }
-                        catch { controller.settingsMessage = error.localizedDescription }
+                        catch { controller.settingsMessage = .error(error.localizedDescription) }
                     }
-                }.disabled(controller.busy || controller.changingModelStorage)
+                }.disabled(controller.busy || controller.transcribingFile || controller.changingModelStorage)
                     .accessibilityIdentifier("officialModel.confirmRemove")
             }
         }.padding(24).frame(width: 440)
@@ -179,7 +179,7 @@ struct OfficialConnectionsView: View {
                 confirmation(title: "Move \(legacy.name)?", message: "Use OpenAI Compatible for this connection. The address, model, saved key, workflows and audio approvals stay the same.",
                              action: "Move Connection") {
                     do { try controller.moveToCompatible(legacy) }
-                    catch { controller.settingsMessage = error.localizedDescription }
+                    catch { controller.settingsMessage = .error(error.localizedDescription) }
                 }
             case .remove(let profile):
                 confirmation(title: "Remove \(profile.name)?", message: "This removes the connection and its API key. Workflows keep their choices but can’t use this connection.",

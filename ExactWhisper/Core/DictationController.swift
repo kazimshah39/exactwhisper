@@ -64,7 +64,7 @@ final class DictationController {
     @ObservationIgnored var onNotice: ((Notice?) -> Void)?
 
     private(set) var settings: AppSettings
-    var settingsMessage: String?
+    var settingsMessage: PageFeedback?
     private(set) var problems: [UUID: String] = [:]
     private(set) var notice: Notice? {
         didSet {
@@ -76,10 +76,12 @@ final class DictationController {
     private(set) var recoveryRetryOverrides: [UUID: ModelChoice] = [:]
     private(set) var recoveryBytes: Int64 = 0
     private(set) var recoveryMessage: String?
+    var recoveryFeedback: PageFeedback?
     var recoveryPreferences: RecoveryPreferences { settings.recoveryPreferences ?? .init() }
     private(set) var lastResult: String?
     let history: DictationHistory
     private(set) var busy = false
+    private(set) var transcribingFile = false
     private(set) var changingModelStorage = false
     private(set) var downloadingPluginModel = false
     private(set) var updatingCatalogPlugin = false
@@ -118,7 +120,7 @@ final class DictationController {
                     NSRunningApplication.runningApplications(withBundleIdentifier: LegacyIdentity.bundleID).isEmpty
                 }, copyKey: { tokens.copyIfAvailable($0, from: previous) })
                 if let migrated, !migrated.unavailableKeys.isEmpty {
-                    settingsMessage = "Settings moved. In Plugins → Installed, re-enter any API keys that didn’t transfer."
+                    settingsMessage = .warning("Settings moved. In Plugins → Installed, re-enter any API keys that didn’t transfer.")
                 }
             }
             try files.prepare()
@@ -128,8 +130,8 @@ final class DictationController {
             }
         } catch {
             readOnly = true
-            settingsMessage = (error as? EngineError)?.localizedDescription ??
-                "Settings or local storage couldn’t be opened. Existing files were left untouched."
+            settingsMessage = .error((error as? EngineError)?.localizedDescription ??
+                "Settings or local storage couldn’t be opened. Existing files were left untouched.")
         }
         refreshRecovery()
         history.refresh()
@@ -158,7 +160,8 @@ final class DictationController {
         permissionRequested = true
         let allowed = await Microphone.requestAccess()
         permissionRequested = false
-        settingsMessage = allowed ? "Microphone access granted." : "Allow microphone access in System Settings → Privacy & Security → Microphone."
+        settingsMessage = allowed ? .success("Microphone access granted.")
+            : .warning("Allow microphone access in System Settings → Privacy & Security → Microphone.")
     }
 
     func requestAccessibility() { TextInsertion.requestAccessibility() }
@@ -182,7 +185,7 @@ final class DictationController {
     }
 
     func update(_ changes: (inout AppSettings) -> Void) {
-        guard !readOnly else { settingsMessage = "Settings are read-only until local storage can be opened."; return }
+        guard !readOnly else { settingsMessage = .error("Settings are read-only until local storage can be opened."); return }
         var candidate = settings
         changes(&candidate)
         guard candidate != settings else { return }
@@ -197,7 +200,7 @@ final class DictationController {
             if escapeChanged { updateEscape() }
             settingsMessage = nil
             if register { refreshBindings() }
-        } catch { settingsMessage = "Couldn’t save settings. The previous settings are still in use." }
+        } catch { settingsMessage = .error("Couldn’t save settings. The previous settings are still in use.") }
     }
 
     func savePluginSettings(_ options: [String: String], connection: EngineConnection) throws {
@@ -207,7 +210,7 @@ final class DictationController {
             $0.connections[i].pluginSettings = options.isEmpty ? nil : options
         }
         guard settings.connections.first(where: { $0.id == connection.id })?.pluginSettings ?? [:] == options else {
-            throw EngineError(settingsMessage ?? "The plugin settings couldn’t be saved.")
+            throw EngineError(settingsMessage?.text ?? "The plugin settings couldn’t be saved.")
         }
     }
 
@@ -239,15 +242,15 @@ final class DictationController {
                                              catalogVersion: entry.version, catalogSHA256: entry.sha256)) }
         guard settings.connections.contains(where: { $0.id == id }) else {
             try storage.remove(connectionID: id, manifest: manifest)
-            throw EngineError(settingsMessage ?? "The plugin could not be saved.")
+            throw EngineError(settingsMessage?.text ?? "The plugin could not be saved.")
         }
     }
 
     func updateCatalogPlugin(_ entry: PluginCatalogEntry, from catalog: PluginCatalog,
                              onStatus: PluginInstallStatus.Update? = nil) async throws {
         guard !readOnly else { throw EngineError("Settings are read-only.") }
-        guard !updatingCatalogPlugin, !busy, !changingModelStorage, !downloadingPluginModel else {
-            throw EngineError("Wait for dictation or model work to finish before updating this plugin.")
+        guard !updatingCatalogPlugin, !busy, !transcribingFile, !changingModelStorage, !downloadingPluginModel else {
+            throw EngineError("Wait for transcription or model work to finish before updating this plugin.")
         }
         guard let installed = settings.connections.first(where: entry.canUpdate), let oldManifest = installed.manifest else {
             throw EngineError("This update is no longer available for the installed plugin.")
@@ -261,8 +264,8 @@ final class DictationController {
         }.value
         do {
             try Task.checkCancellation()
-            guard !busy, !changingModelStorage, !downloadingPluginModel else {
-                throw EngineError("Wait for dictation or model work to finish, then try the update again.")
+            guard !busy, !transcribingFile, !changingModelStorage, !downloadingPluginModel else {
+                throw EngineError("Wait for transcription or model work to finish, then try the update again.")
             }
             guard var current = settings.connections.first(where: { $0.id == installed.id }), entry.canUpdate(current) else {
                 throw EngineError("This update is no longer available for the installed plugin.")
@@ -276,12 +279,12 @@ final class DictationController {
             throw error
         }
         do { try storage.remove(connectionID: installed.id, manifest: oldManifest, digest: installed.catalogSHA256) }
-        catch { settingsMessage = "Plugin updated, but the previous executable could not be deleted." }
+        catch { settingsMessage = .warning("Plugin updated, but the previous executable could not be deleted.") }
     }
 
     func install(_ manifest: PluginManifest) {
         guard !settings.connections.contains(where: { $0.manifest?.id == manifest.id }) else {
-            settingsMessage = "A plugin with that ID is already installed."; return
+            settingsMessage = .warning("A plugin with that ID is already installed."); return
         }
         update { $0.connections.append(.init(id: UUID(), name: manifest.name, kind: .plugin, manifest: manifest)) }
     }
@@ -319,7 +322,7 @@ final class DictationController {
         }
         guard settings.connections.contains(updated) else {
             if !key.isEmpty { tokens.remove(tokenID) }
-            throw EngineError(settingsMessage ?? "The connection couldn’t be saved.")
+            throw EngineError(settingsMessage?.text ?? "The connection couldn’t be saved.")
         }
         if let previous, previous.tokenReference != tokenID { tokens.remove(previous.tokenReference) }
     }
@@ -381,7 +384,7 @@ final class DictationController {
             }
         }
         guard settings.connections.contains(connection) else {
-            throw EngineError(settingsMessage ?? "The connection couldn’t be saved.")
+            throw EngineError(settingsMessage?.text ?? "The connection couldn’t be saved.")
         }
     }
 
@@ -397,8 +400,8 @@ final class DictationController {
     }
 
     private func withModelStorageChange(_ action: () async throws -> Void) async throws {
-        guard !busy, !changingModelStorage, !downloadingPluginModel else {
-            throw EngineError("Wait for dictation or model work to finish, then try again.")
+        guard !busy, !transcribingFile, !changingModelStorage, !downloadingPluginModel else {
+            throw EngineError("Wait for transcription or model work to finish, then try again.")
         }
         changingModelStorage = true
         defer { changingModelStorage = false }
@@ -420,12 +423,12 @@ final class DictationController {
     func removeConnection(_ requested: EngineConnection) {
         guard let connection = settings.connections.first(where: { $0.id == requested.id }) else { return }
         if connection.officialPlugin == .compatible, !connectorProfiles.isEmpty {
-            settingsMessage = "Remove the connections using OpenAI Compatible before uninstalling it."
+            settingsMessage = .warning("Remove the connections using OpenAI Compatible before uninstalling it.")
             return
         }
         if (connection.kind == .plugin || connection.kind == .connector),
-           busy || updatingCatalogPlugin || changingModelStorage || (connection.officialPlugin?.isLocal == true && downloadingPluginModel) {
-            settingsMessage = "Wait for dictation, the plugin update or model work to finish before removing this plugin."
+           busy || transcribingFile || updatingCatalogPlugin || changingModelStorage || (connection.officialPlugin?.isLocal == true && downloadingPluginModel) {
+            settingsMessage = .warning("Wait for transcription, the plugin update or model work to finish before removing this plugin.")
             return
         }
         update { state in
@@ -439,7 +442,7 @@ final class DictationController {
             tokens.remove(connection.tokenReference)
             if connection.catalogVersion != nil, let manifest = connection.manifest {
                 do { try ManagedPluginFiles(root: files.root).remove(connectionID: connection.id, manifest: manifest, digest: connection.catalogSHA256) }
-                catch { settingsMessage = "Plugin removed from Settings, but its managed file could not be deleted. \(error.localizedDescription)" }
+                catch { settingsMessage = .warning("Plugin removed from Settings, but its managed file could not be deleted. \(error.localizedDescription)") }
             }
         }
     }
@@ -501,12 +504,58 @@ final class DictationController {
         }
     }
 
+    /// Imports are independent of the microphone, hotkeys, Recovery and the last dictation.
+    func transcribeFile(_ input: FileSpeechInput, using choice: ModelChoice, language: String?,
+                        approval: RemotePermission?, onPrepared: () -> Void) async throws -> String {
+        try Task.checkCancellation()
+        guard !readOnly else { throw EngineError("Local storage couldn’t be opened. Reopen ExactWhisper and try again.") }
+        guard !transcribingFile, !changingModelStorage, !updatingCatalogPlugin else {
+            throw EngineError("Wait for the current file, plugin or model work to finish, then try again.")
+        }
+        guard let connection = engine(for: choice) else { throw EngineError("Choose a configured engine and try again.") }
+        guard remoteApproval(for: choice) == approval else {
+            throw EngineError("Review the audio upload destination and try again.")
+        }
+        let route = Route(choice: choice, connection: connection)
+        let connector = connection.kind == .connector ? compatiblePlugin : nil
+        let dictionary = settings.dictionary
+        let wav = files.newRecording()
+        transcribingFile = true
+        defer {
+            remove(wav)
+            transcribingFile = false
+        }
+        let limit = connection.kind == .apple ? FileSpeechInput.appleLimit : FileSpeechInput.otherEngineLimit
+        try await input.writeWAV(to: wav, limit: limit)
+        let status = await modelStatus(choice, language: language)
+        try Task.checkCancellation()
+        guard engine(for: choice) == connection, connection.kind != .connector || connector == compatiblePlugin,
+              remoteApproval(for: choice) == approval else {
+            throw EngineError("The engine or upload destination changed. Review it and try again.")
+        }
+        if case let .unavailable(_, reason) = status { throw EngineError(reason) }
+        guard status.isReadyOffline || status == .configured else {
+            throw EngineError("Set up the selected engine and language, then try again.")
+        }
+        onPrepared()
+        let raw = try await transcribe(route, audio: wav, language: language)
+        return try await Self.formatFileTranscript(raw, language: language, dictionary: dictionary)
+    }
+
+    @concurrent private static func formatFileTranscript(_ text: String, language: String?,
+                                                         dictionary: DictionaryLibrary) async throws -> String {
+        try Task.checkCancellation()
+        let formatted = dictionary.apply(to: text, language: language, format: .clean, useDictionary: true)
+        try Task.checkCancellation()
+        return formatted.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func dismissNotice() { if !busy { notice = nil } }
 
     func copyLast() {
-        guard let lastResult else { show("No dictation yet", "Record something first."); return }
+        guard let lastResult else { settingsMessage = .info("Record a dictation first."); return }
         TextInsertion.explicitCopy(lastResult)
-        show("Copied", "The last dictation is on your clipboard.")
+        settingsMessage = .success("Last dictation copied.")
     }
 
     private func recordResult(_ text: String, route: Route) {
@@ -587,13 +636,16 @@ final class DictationController {
 
     func discardRecovery(_ takes: [RecoveryTake]) {
         guard !busy else { return }
+        let retained = takes.filter { take in recovery.contains(where: { $0.id == take.id }) }
+        guard !retained.isEmpty else { return }
         var failed = false
-        for take in takes where recovery.contains(where: { $0.id == take.id }) {
+        for take in retained {
             do { try recoveryStore.discard(take) }
             catch { failed = true }
         }
         refreshRecovery()
-        if failed { recoveryMessage = "Some recordings couldn’t be discarded. Try again." }
+        recoveryFeedback = failed ? .error("Some recordings couldn’t be discarded. Try again.")
+            : .success(retained.count == 1 ? "Recording discarded." : "Recordings discarded.")
     }
 
     func preferredRetryChoice(for take: RecoveryTake) -> ModelChoice {
@@ -613,16 +665,17 @@ final class DictationController {
 
     func retry(_ take: RecoveryTake, using choice: ModelChoice, permission: RemotePermission? = nil, language: String?) {
         guard !busy, !changingModelStorage else { return }
+        recoveryFeedback = nil
         refreshRecovery()
         guard recoveryMessage == nil, recovery.contains(where: { $0.id == take.id }) else {
-            show("Recording unavailable", "This recording has expired or was removed."); return
+            recoveryFeedback = .warning("This recording has expired or was removed."); return
         }
         let standing = standingRecoveryPermission(for: take, choice: choice, destination: engine(for: choice)?.destination)
         guard let route = approvedRoute(choice, permission: permission ?? standing) else {
-            show("Choose an engine", "Select an available engine to retry this recording."); return
+            recoveryFeedback = .warning("Select an available engine to retry this recording."); return
         }
         if let problem = route.connection.officialPlugin?.localModel(choice.model)?.languageProblem(language) {
-            show("Choose a language", problem); return
+            recoveryFeedback = .warning(problem); return
         }
         let audio = recoveryStore.audio(for: take)
         let dictionary = settings.dictionary
@@ -635,6 +688,7 @@ final class DictationController {
                 self.retryingTakeID = nil
                 self.busy = false
                 self.task = nil
+                self.notice = nil
                 self.refreshRecovery()
             }
             do {
@@ -645,24 +699,26 @@ final class DictationController {
                 shortcut.language = language
                 let corrected = self.format(raw, with: shortcut, library: dictionary)
                 guard !corrected.isEmpty else {
-                    self.show("No text recovered", "The recording was not discarded. Try a different engine or language.")
+                    self.recoveryFeedback = .info("No speech found. Try a different engine or language.")
                     return
                 }
                 self.recordResult(corrected, route: route)
                 do {
                     try self.recoveryStore.discard(take)
-                    self.show("Recovered", self.history.entries.first?.text == corrected && self.history.message == nil
-                              ? "The text is available in History or with Paste Last Dictation."
-                              : "Use Paste Last Dictation or Copy Last Dictation in General.")
+                    let inHistory = self.history.entries.first?.text == corrected && self.history.message == nil
+                    let feedback = inHistory ? "Recording recovered. Find the transcript in History."
+                        : "Recording recovered. Copy it in General."
+                    self.recoveryFeedback = .success(feedback)
+                    self.event("notice", ["title": "Recovered", "message": feedback])
                 } catch {
-                    self.show("Couldn’t remove saved audio", "Use Discard in Recovery to remove the recording.")
+                    self.recoveryFeedback = .warning("Transcript recovered. Use Discard to remove the saved audio.")
                 }
             } catch {
                 if Task.isCancelled || error is CancellationError {
                     self.notice = nil
                     self.event("cancelled")
                 } else {
-                    self.show("Retry failed", "\(error.localizedDescription) The recording remains in Recovery.")
+                    self.recoveryFeedback = .error("\(error.localizedDescription) The recording remains in Recovery.")
                 }
             }
         }
