@@ -14,9 +14,9 @@
       "requirements": "Configure a full transcription URL and a model the service supports. Use HTTPS or an HTTP loopback address. An API key may be required by the service.",
       "minimumMacOS": "26.0.0",
       "architecture": "arm64",
-      "version": "1.0.2",
-      "bytes": 224320,
-      "sha256": "c9e12c03f69f6e2e1e0c6813d4f1fb19bcf435e07d3ca81ed11e41a3140ea12e"
+      "version": "1.0.3",
+      "bytes": 226224,
+      "sha256": "d4cb8bd846eaad221a8984d39f0b479cd5d544b258d47995230e034a3e69abc1"
     },
     {
       "id": "61d6bab4-98bc-406a-b0fe-698df6d58419",
