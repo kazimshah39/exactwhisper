@@ -6,7 +6,7 @@ A lightweight, shortcut-first macOS dictation app for Apple Silicon. Switch from
 
 ## Install ExactWhisper
 
-**[Download for Mac](https://github.com/kazimshah39/ExactWhisper/releases/download/v0.2.1/ExactWhisper-0.2.1-arm64.dmg)** · [Release notes](https://github.com/kazimshah39/ExactWhisper/releases/tag/v0.2.1)
+**[Download for Mac](https://github.com/kazimshah39/ExactWhisper/releases/download/v0.2.2/ExactWhisper-0.2.2-arm64.dmg)** · [Release notes](https://github.com/kazimshah39/ExactWhisper/releases/tag/v0.2.2)
 
 Open the downloaded `.dmg`, drag **ExactWhisper** into **Applications**, then open it from there. The app is signed with Developer ID and notarized by Apple. No Xcode or Homebrew is needed.
 
