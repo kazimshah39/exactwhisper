@@ -4,20 +4,19 @@ struct DictationHistoryView: View {
     let history: DictationHistory
     @State private var showingSettings = false
     @State private var confirmingClear = false
-    @State private var copiedID: UUID?
+    @State private var feedback: PageFeedback?
+
+    private var notice: PageNotice? {
+        if let error = history.message {
+            return PageNotice(feedback: .error(error), button: "Refresh") { history.refresh() }
+        }
+        return feedback.map { message in PageNotice(feedback: message) { feedback = nil } }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header.padding(20)
             Divider()
-            if let message = history.message {
-                HStack {
-                    Label(message, systemImage: "exclamationmark.circle")
-                    Spacer()
-                    Button("Refresh") { history.refresh() }
-                }.padding(16)
-                Divider()
-            }
             if history.entries.isEmpty {
                 ContentUnavailableView("No dictation history", systemImage: "clock",
                                        description: Text("Finished dictations will appear here."))
@@ -34,13 +33,15 @@ struct DictationHistoryView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text("History").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                Spacer()
+                SettingsHeading(title: "History", notice: notice, identifier: "history.message")
                 Button("Clear All") { confirmingClear = true }
                     .disabled(history.entries.isEmpty)
                     .accessibilityIdentifier("history.clearAll")
                     .confirmationDialog("Clear all dictation history?", isPresented: $confirmingClear, titleVisibility: .visible) {
-                        Button("Clear All", role: .destructive) { history.clear() }
+                        Button("Clear All", role: .destructive) {
+                            history.clear()
+                            feedback = history.message == nil ? .success("History cleared.") : nil
+                        }
                     } message: {
                         Text("This deletes your History from this Mac.")
                     }
@@ -64,9 +65,6 @@ struct DictationHistoryView: View {
             }.accessibilityIdentifier("history.retention")
             Text("Choosing a shorter time deletes older entries.")
                 .font(.caption).foregroundStyle(.secondary)
-            if let message = history.message {
-                Text(message).font(.caption).foregroundStyle(.secondary)
-            }
         }
         .padding(16)
         .frame(width: 300)
@@ -87,12 +85,15 @@ struct DictationHistoryView: View {
                 Text(verbatim: entry.text).lineLimit(4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button(copiedID == entry.id ? "Copied" : "Copy") {
+            Button("Copy") {
                 TextInsertion.explicitCopy(entry.text)
-                copiedID = entry.id
+                feedback = .success("Dictation copied.")
             }
-            .accessibilityLabel("\(copiedID == entry.id ? "Copied" : "Copy") dictation from \(time)")
-            Button(role: .destructive) { history.delete(entry.id) } label: {
+            .accessibilityLabel("Copy dictation from \(time)")
+            Button(role: .destructive) {
+                history.delete(entry.id)
+                feedback = history.message == nil ? .success("Dictation deleted.") : nil
+            } label: {
                 Label("Delete", systemImage: "trash").labelStyle(.iconOnly)
             }
             .help("Delete this dictation")

@@ -2,6 +2,18 @@
 
 Most entries below are historical and describe the indicated build only. Native QA uses a separate test profile and WAVs. Tests distinguish audio captured through the Mac microphone from prerecorded fixture audio.
 
+## Settings feedback
+
+- Build 32 uses one title-side message slot for Settings pages and plugin details. The focused file-message and History storage checks passed, as did the release build, notarization, and Gatekeeper checks. The daily update was staged without restarting the app.
+- In isolated Tart, a signed QA build transcribed a synthetic WAV with the fixed-reply plugin. Accessibility geometry placed the success message to the right of **Transcribe File**, on the same row, above the scroll area. The message exposed its success status to accessibility. The optional Dismiss click did not clear the message in the captured result, so dismissal was not verified. Evidence: `build/SettingsHeadingQA/`.
+
+## Transcribe File
+
+- Build 31 simplified the page and added a dedicated message row. A focused state check passed for completion, no speech, failure, cancellation, and Clear retaining the selected file. The signed release build passed notarization and Gatekeeper checks and was staged for the daily app.
+- The production decoder imported the supplied 236.7-second WhatsApp Ogg Opus file, converted it to mono PCM, and produced a nonempty transcript with signed Cohere Transcribe 2 Nano and networking denied. The source checksum was unchanged; the transcript was not logged. A synthetic stereo MP4 also decoded successfully. Both checks covered duration limits and rejection of a removed source.
+- In headless Tart, the signed QA build imported synthetic Opus through **Choose File**, selected the local fixture in the shared Engine picker, displayed its transcript, and exported exact UTF-8 TXT. History stayed empty. Choosing a configured API showed its destination and **Send & Transcribe** without making a request. No real provider upload was tested. Evidence: `build/FileTranscriptionQA/` and `build/TypeWhisperParity/file-native-qa/`.
+- Release build 30 passed Developer ID signing, notarization and Gatekeeper checks. The daily update was staged without quitting or reopening the app.
+
 ## Direct Recovery engine menu
 
 - Signed build 23 in isolated Tart listed the two ready test engines directly and omitted unready Apple Speech and the old Retry Options item. The row’s separate setup link opened the expected Apple model and language. Selecting the simulated online engine did not prompt or consume the take. Retry showed the exact test URL and no engine picker; Cancel kept the take. **Send & Retry** ran a fixed-text fixture and left workflow approvals unchanged. The fixture did not read or upload the WAV. Evidence: `build/DirectRecoveryQA/`.

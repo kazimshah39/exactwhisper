@@ -9,7 +9,8 @@ final class PluginStoreState {
     var location: ProcessingFilter = .all
     var detail: Detail?
     var installation: Installation?
-    var errors: [UUID: String] = [:]
+    var feedback: [UUID: PageFeedback] = [:]
+    var lastPackageID: UUID?
 
     struct Installation {
         let id: UUID
@@ -83,10 +84,7 @@ struct PluginsSettingsView: View {
                 detailPage(detail)
             } else {
                 HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Plugins").font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    }
-                    Spacer()
+                    SettingsHeading(title: "Plugins", titleFont: .title.weight(.semibold), notice: packageNotice(store.lastPackageID))
                     Picker("Plugins view", selection: $store.tab) {
                         ForEach(PluginStoreState.StoreTab.allCases, id: \.self) { page in
                             Text(page.rawValue).tag(page)
@@ -109,7 +107,7 @@ struct PluginsSettingsView: View {
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
                 sheet = .review(try PluginManifest.load(from: url))
-            } catch { controller.settingsMessage = error.localizedDescription }
+            } catch { controller.settingsMessage = .error(error.localizedDescription) }
         }
         .sheet(item: $sheet) { presented in
             switch presented {
@@ -229,7 +227,7 @@ struct PluginsSettingsView: View {
     private func matchingEntries(_ entries: [PluginCatalogEntry]) -> [PluginCatalogEntry] {
         let search = store.query.trimmingCharacters(in: .whitespacesAndNewlines)
         return entries.filter { entry in
-            let modelNames = entry.models.compactMap { entry.officialPlugin?.localModel($0)?.displayName }
+            let modelNames = entry.models.compactMap { entry.officialPlugin?.modelName($0) }
             return store.location.includes(entry) && (search.isEmpty || ([entry.displayName, entry.author] + entry.models + modelNames)
                 .contains { $0.localizedStandardContains(search) })
         }
@@ -413,13 +411,20 @@ struct PluginsSettingsView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         PluginDetailHeader(name: name, byline: installed.map(sourceLabel) ?? entry.map { "By \($0.author) · \($0.version)" } ?? "",
                                            summary: entry?.summary, artwork: art,
-                                           badges: installed.map(badges(for:)) ?? entry.map(badges(for:)) ?? [])
+                                           badges: installed.map(badges(for:)) ?? entry.map(badges(for:)) ?? [],
+                                           notice: packageNotice(entry?.id ?? installed?.manifest.flatMap { UUID(uuidString: $0.id) }))
                         if let installed {
                             if let entry, entry.canUpdate(installed) { card { packageUpdate(entry, tint: art.tint) } }
                             if installed.officialPlugin?.isLocal == true {
                                 card { OfficialModelSetup(controller: controller, connection: installed, readiness: readiness, tint: art.tint) }
                             } else if installed.officialPlugin == .compatible {
                                 card { OfficialConnectionsView(controller: controller) }
+                            } else if installed.officialPlugin == .deepgram {
+                                card {
+                                    DeepgramKeySetup(controller: controller, connection: installed) { message in
+                                        if let id = installed.manifest.flatMap({ UUID(uuidString: $0.id) }) { store.feedback[id] = message }
+                                    }
+                                }
                             } else if art.experimentalCodex {
                                 card { CodexSignInSetup(controller: controller, connection: installed) }
                             } else {
@@ -441,10 +446,16 @@ struct PluginsSettingsView: View {
                     }.frame(maxWidth: 780).padding(20).frame(maxWidth: .infinity, alignment: .top)
                 }
             } else {
+                SettingsHeading(title: "Plugins").padding(20)
                 ContentUnavailableView("Plugin Not Installed", systemImage: "puzzlepiece.extension",
                                        description: Text("Go back to browse your plugins."))
             }
         }
+    }
+
+    private func packageNotice(_ id: UUID?) -> PageNotice? {
+        guard let id, let message = store.feedback[id] else { return nil }
+        return PageNotice(feedback: message) { store.feedback[id] = nil }
     }
 
     private func packageSetup(_ entry: PluginCatalogEntry, tint: Color) -> some View {
@@ -455,17 +466,13 @@ struct PluginsSettingsView: View {
             } else {
                 Text("\(ByteCountFormatter.string(fromByteCount: Int64(entry.bytes), countStyle: .file)) plugin executable")
                     .font(.callout).foregroundStyle(.secondary)
-                if let message = store.errors[entry.id] {
-                    Label(message, systemImage: "exclamationmark.circle").font(.callout)
-                        .accessibilityIdentifier("plugin.package.error")
-                }
                 fact("Audio destination", audioDestination(entry, installed: nil))
                 Text("Built and signed by ExactWhisper maintainers. Plugins run with your Mac account’s permissions. Installing doesn’t approve uploads.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if entry.officialPlugin?.isLocal == true {
                     Text("Speech models are separate downloads.").font(.callout).foregroundStyle(.secondary)
                 }
-                Button(store.errors[entry.id] == nil ? "Install Plugin" : "Retry Installation", systemImage: "arrow.down.circle") {
+                Button("Install Plugin", systemImage: "arrow.down.circle") {
                     startInstallation(entry)
                 }
                 .buttonStyle(.borderedProminent)
@@ -483,13 +490,10 @@ struct PluginsSettingsView: View {
             } else {
                 Text("Version \(entry.version) keeps your workflows and downloads. No models are downloaded automatically.")
                     .font(.callout).foregroundStyle(.secondary)
-                if let message = store.errors[entry.id] {
-                    Label(message, systemImage: "exclamationmark.circle").font(.callout)
-                        .accessibilityIdentifier("plugin.package.error")
-                }
                 Button("Update Plugin", systemImage: "arrow.down.circle") { startInstallation(entry, updating: true) }
                     .buttonStyle(.borderedProminent)
-                    .disabled(store.installation != nil || controller.busy || controller.changingModelStorage || controller.downloadingPluginModel)
+                    .disabled(store.installation != nil || controller.busy || controller.transcribingFile ||
+                              controller.changingModelStorage || controller.downloadingPluginModel)
                     .accessibilityIdentifier("catalog.update.\(entry.id.uuidString)")
             }
         }
@@ -504,7 +508,7 @@ struct PluginsSettingsView: View {
             let local = installed?.officialPlugin?.isLocal ?? entry?.officialPlugin?.isLocal ?? false
             if !configurable, !local || installed == nil {
                 let models = installed?.models.map { installed?.modelName($0) ?? $0 } ?? entry?.models.map {
-                    entry?.officialPlugin?.localModel($0)?.displayName ?? $0
+                    entry?.officialPlugin?.modelName($0) ?? $0
                 } ?? []
                 if !models.isEmpty { fact(models.count == 1 ? "Model" : "Models", models.joined(separator: ", ")) }
             }
@@ -580,7 +584,8 @@ struct PluginsSettingsView: View {
 
     private func startInstallation(_ entry: PluginCatalogEntry, updating: Bool = false) {
         guard let catalog, store.installation == nil else { return }
-        store.errors[entry.id] = nil
+        store.feedback[entry.id] = nil
+        store.lastPackageID = entry.id
         store.installation = .init(id: entry.id, isUpdate: updating, status: .connecting)
         Task { [store, controller] in
             defer { store.installation = nil }
@@ -591,10 +596,13 @@ struct PluginsSettingsView: View {
                 } else {
                     try await controller.installCatalogPlugin(entry, from: catalog, onStatus: status)
                 }
+                if controller.settingsMessage == nil {
+                    store.feedback[entry.id] = .success(updating ? "Plugin updated." : "Plugin installed.")
+                }
             } catch let error as EngineError {
-                store.errors[entry.id] = error.localizedDescription
+                store.feedback[entry.id] = .error(error.localizedDescription)
             } catch {
-                store.errors[entry.id] = "Couldn’t download or install the plugin. Check your connection and try again."
+                store.feedback[entry.id] = .error("Couldn’t download or install the plugin. Check your connection and try again.")
             }
         }
     }
@@ -632,7 +640,9 @@ struct PluginsSettingsView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("Remove \(connection.displayName)?").font(.title2.weight(.semibold))
             if connection.catalogVersion != nil {
-                Text("This removes the plugin and its executable from ExactWhisper.")
+                Text(connection.tokenReference != nil && connection.officialPlugin == .deepgram
+                     ? "This removes the plugin, its executable, and the saved API key from ExactWhisper."
+                     : "This removes the plugin and its executable from ExactWhisper.")
                 if connection.officialPlugin?.isLocal == true {
                     Text("To free the separate model’s storage, use Remove Download on this plugin’s page before uninstalling it.")
                 }
@@ -672,7 +682,7 @@ struct PluginsSettingsView: View {
                         store.detail = nil
                     }
                 }.accessibilityIdentifier(connection.kind == .plugin ? "plugins.confirmRemove" : "plugins.confirmRemoveConnection")
-                    .disabled(!profiles.isEmpty || (connection.kind == .plugin && (controller.busy || controller.updatingCatalogPlugin || controller.changingModelStorage ||
+                    .disabled(!profiles.isEmpty || (connection.kind == .plugin && (controller.busy || controller.transcribingFile || controller.updatingCatalogPlugin || controller.changingModelStorage ||
                         (connection.officialPlugin?.isLocal == true && controller.downloadingPluginModel))))
             }
         }.padding(22).frame(width: 525)

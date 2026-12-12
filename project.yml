@@ -61,8 +61,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_HARDENED_RUNTIME: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.kazim.exactwhisper
-        EXACTWHISPER_PLUGIN_REPOSITORY: kazimshah39/exactwhisper
-        EXACTWHISPER_PLUGIN_CATALOG_URL: https://raw.githubusercontent.com/kazimshah39/exactwhisper/main/PluginRegistry/full-models/catalog-v1.json
+        EXACTWHISPER_PLUGIN_REPOSITORY: kazimshah39/ExactWhisper
+        EXACTWHISPER_PLUGIN_CATALOG_URL: https://raw.githubusercontent.com/kazimshah39/ExactWhisper/main/PluginRegistry/full-models/catalog-v1.json
         EXACTWHISPER_DISPLAY_NAME: ExactWhisper
         ARCHS: arm64
         SWIFT_VERSION: "6.0"

@@ -31,6 +31,13 @@ enum PluginSpeech {
         return try await invoke(request, executable: executable.path, settings: [:], connection: connection, timeout: .seconds(60))
     }
 
+    /// Only callable with a verified Deepgram executable. The destination is never editable.
+    static func transcribeDeepgram(_ request: EngineRequest, executable: URL, apiKey: String) async throws -> String {
+        let connection = Connection(endpoint: DeepgramSpeech.destination, apiKey: apiKey)
+        return try await invoke(request, executable: executable.path, settings: [:], connection: connection,
+                                errorMessage: DeepgramSpeech.Failure.message(for:), timeout: .seconds(60))
+    }
+
     private static func invoke(_ request: EngineRequest, executable: String, settings: [String: String],
                                connection: Connection? = nil, errorMessage: (@Sendable (String) -> String?)? = nil,
                                timeout: Duration) async throws -> String {

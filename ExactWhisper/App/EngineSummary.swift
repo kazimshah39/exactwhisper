@@ -75,7 +75,7 @@ struct AppleSpeechLanguageReservations: View {
                         release = nil
                         Task {
                             do { try await readiness.releaseAppleLanguage(language.id, controller: controller) }
-                            catch { controller.settingsMessage = error.localizedDescription }
+                            catch { controller.settingsMessage = .error(error.localizedDescription) }
                         }
                     }
                     .disabled(!canRelease(language))

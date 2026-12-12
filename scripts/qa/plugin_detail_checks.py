@@ -332,14 +332,14 @@ def storefront(server, cohere, fixed, compatible, out):
     install = install_button(fixed, 'No server declared')
     assert not server.transfers and not engine.settings()['connections']
     press(install)
-    see('plugin.package.error', 'failed verification', 'Retry Installation')
+    see('plugins.detail.message', 'failed verification', install)
     invalid = server.transfer(fixed.route, 1)
     assert invalid.done.wait(6) and invalid.sent == invalid.size and not installed(fixed)
     assert not list((qa.FILES / 'Plugins/Catalog').glob('*'))
     server.modes[fixed.route] = 'valid'
     press(install)
     verified_install(fixed)
-    see('Settings for ' + fixed.name, absent=('plugin.package.error', install))
+    see('Settings for ' + fixed.name, 'Plugin installed.', absent=(install,))
     assert server.count(fixed.route) == 2
     press(BACK)
 

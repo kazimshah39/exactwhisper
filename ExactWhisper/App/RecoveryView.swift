@@ -43,14 +43,6 @@ struct RecoveryView: View {
         VStack(alignment: .leading, spacing: 0) {
             header.padding(20)
             Divider()
-            if let message = controller.recoveryMessage {
-                HStack {
-                    Label(message, systemImage: "exclamationmark.circle")
-                    Spacer()
-                    Button("Refresh", action: controller.refreshRecovery)
-                }.padding(16)
-                Divider()
-            }
             if controller.recovery.isEmpty {
                 ContentUnavailableView("No failed recordings", systemImage: "arrow.counterclockwise.circle",
                     description: Text("Recordings that couldn’t be transcribed will appear here."))
@@ -97,11 +89,19 @@ struct RecoveryView: View {
         .task(id: retryRequest) { await checkRequestedRetry() }
     }
 
+    private var feedback: PageNotice? {
+        if let error = controller.recoveryMessage {
+            return PageNotice(feedback: .error(error), button: "Refresh", action: controller.refreshRecovery)
+        }
+        return controller.recoveryFeedback.map { message in
+            PageNotice(feedback: message) { controller.recoveryFeedback = nil }
+        }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text("Recovery").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                Spacer()
+                SettingsHeading(title: "Recovery", notice: feedback, identifier: "recovery.message")
                 Button("Discard All") { confirmingClear = true }
                     .disabled(blocked || controller.recovery.isEmpty)
                     .accessibilityIdentifier("recovery.discardAll")

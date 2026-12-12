@@ -5,22 +5,31 @@ enum OfficialPlugin: String, CaseIterable, Sendable {
     case parakeet = "aa5b5f2d-069d-4517-b4e9-51379af85bf7"
     case cohere = "61d6bab4-98bc-406a-b0fe-698df6d58419"
     case compatible = "156b8506-fd90-481b-ad38-49d1eb6b2890"
+    case deepgram = "e8b67f38-10e4-4e93-a26d-bde1d541c250"
 
     var displayName: String {
         switch self {
         case .cohere: "Cohere Transcribe (Local)"
         case .parakeet: "Parakeet"
         case .compatible: "OpenAI Compatible"
+        case .deepgram: "Deepgram"
         }
     }
 
-    var isLocal: Bool { self != .compatible }
+    var isLocal: Bool { !modelIDs.isEmpty }
+
+    var destination: String? { self == .deepgram ? DeepgramSpeech.destination : nil }
+
+    func modelName(_ id: String) -> String? {
+        if self == .deepgram { return DeepgramSpeech.Model(rawValue: id)?.displayName }
+        return localModel(id)?.displayName
+    }
 
     var modelIDs: [OfficialLocalModel] {
         switch self {
         case .parakeet: [.parakeetUltra, .parakeetV3, .fluidSpeechPro, .fluidSpeechMini, .parakeetV2, .nemotron]
         case .cohere: [.cohereNano, .cohereFull, .cohereFullQ8, .cohereMarchQ4, .cohereMarchQ5, .cohereMarchQ6, .cohereMarchQ8]
-        case .compatible: []
+        case .compatible, .deepgram: []
         }
     }
 

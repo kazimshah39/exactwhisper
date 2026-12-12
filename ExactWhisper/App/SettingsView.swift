@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var controller: DictationController
     @Bindable var permissions: PermissionsSetup
+    let fileTranscription: FileTranscription
     @State private var page: SectionName = .workflows
     @AppStorage("completedFirstDictation") private var completedFirstDictation = false
     @State private var settingsVisible = true
@@ -21,7 +22,7 @@ struct SettingsView: View {
 
     private enum SectionName: String, CaseIterable, Identifiable {
         case general = "General", workflows = "Workflows", plugins = "Plugins", dictionary = "Dictionary"
-        case history = "History", recovery = "Recovery"
+        case transcribeFile = "Transcribe File", history = "History", recovery = "Recovery"
         var id: Self { self }
         var icon: String {
             switch self {
@@ -29,6 +30,7 @@ struct SettingsView: View {
             case .workflows: "point.3.connected.trianglepath.dotted"
             case .plugins: "puzzlepiece.extension"
             case .dictionary: "text.book.closed"
+            case .transcribeFile: "waveform"
             case .history: "clock"
             case .recovery: "arrow.counterclockwise.circle"
             }
@@ -39,30 +41,25 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             sidebar
             Divider()
-            VStack(spacing: 0) {
-                if let message = controller.settingsMessage {
-                    HStack {
-                        Label(message, systemImage: "info.circle").foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Dismiss") { controller.settingsMessage = nil }.controlSize(.small)
-                    }.padding(12)
-                    Divider()
+            Group {
+                switch page {
+                case .general: formPage("General") { general }
+                case .workflows: formPage("Workflows") { workflows }
+                case .plugins: PluginsSettingsView(controller: controller, readiness: readiness, store: pluginStore)
+                case .dictionary:
+                    DictionarySettingsView(library: Binding(get: { controller.settings.dictionary }, set: { library in
+                        controller.update { $0.dictionary = library }
+                    }))
+                case .transcribeFile:
+                    FileTranscriptionView(job: fileTranscription, controller: controller, readiness: readiness)
+                case .history: DictationHistoryView(history: controller.history)
+                case .recovery: RecoveryView(controller: controller, readiness: readiness)
                 }
-                Group {
-                    switch page {
-                    case .general: general
-                    case .workflows: workflows
-                    case .plugins: PluginsSettingsView(controller: controller, readiness: readiness, store: pluginStore)
-                    case .dictionary:
-                        DictionarySettingsView(library: Binding(get: { controller.settings.dictionary }, set: { library in
-                            controller.update { $0.dictionary = library }
-                        }))
-                    case .history: DictationHistoryView(history: controller.history)
-                    case .recovery: RecoveryView(controller: controller, readiness: readiness)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.settingsNotice, controller.settingsMessage.map { message in
+                PageNotice(feedback: message) { controller.settingsMessage = nil }
+            })
         }
         .sheet(item: $editor) { shortcut in
             WorkflowEditor(controller: controller, readiness: readiness, pluginStore: pluginStore, shortcut: shortcut)
@@ -119,13 +116,21 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(section.rawValue)
-                .accessibilityIdentifier("settings.section.\(section.rawValue.lowercased())")
+                .accessibilityIdentifier(section == .transcribeFile ? "settings.section.transcribeFile" : "settings.section.\(section.rawValue.lowercased())")
                 .background(page == section ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 7))
                 .accessibilityAddTraits(page == section ? .isSelected : [])
             }
             Spacer()
             Button("Quit ExactWhisper") { NSApp.terminate(nil) }.padding(.horizontal, 10)
         }.padding(12).frame(width: 168).background(.bar)
+    }
+
+    private func formPage(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            SettingsHeading(title: title).padding(20)
+            Divider()
+            content()
+        }
     }
 
     private var workflows: some View {
@@ -287,14 +292,19 @@ struct SettingsView: View {
 struct LanguagePicker: View {
     @Binding var language: String?
     var model: OfficialLocalModel? = nil
+    var languages: [String]? = nil
+    var automaticLabel = "Automatic / System"
+    var deepgram: DeepgramSpeech.Model? = nil
 
     private static let standard = ["en": "en-US", "fr": "fr-FR", "tr": "tr-TR"]
     private var choices: [String] {
-        (model?.languageCodes ?? ["en", "fr", "tr"]).map { Self.standard[$0] ?? $0 }
+        (deepgram?.languageCodes ?? languages ?? (model?.languageCodes ?? ["en", "fr", "tr"]).map { Self.standard[$0] ?? $0 })
             .sorted { label($0).localizedStandardCompare(label($1)) == .orderedAscending }
     }
 
     private func label(_ value: String) -> String {
+        if value.lowercased() == "multi", deepgram != nil { return "Multilingual" }
+        if languages != nil || deepgram != nil { return Locale.current.localizedString(forIdentifier: value) ?? value }
         let code = String(value.prefix { $0 != "-" && $0 != "_" })
         return Locale.current.localizedString(forLanguageCode: code) ?? value
     }
@@ -303,10 +313,11 @@ struct LanguagePicker: View {
         let tags = choices
         Picker("Language", selection: $language) {
             if model?.requiresLanguage != true || language == nil {
-                Text(model?.requiresLanguage == true ? "Choose a language" : "Automatic / System").tag(String?.none)
+                Text(model?.requiresLanguage == true ? "Choose a language" : (deepgram?.automaticLabel ?? automaticLabel)).tag(String?.none)
             }
             if let language, !tags.contains(language) {
-                Text(model?.supports(language: language) == false ? "\(label(language)) (not supported)" : label(language))
+                Text(model?.supports(language: language) == false || deepgram?.languageProblem(language) != nil
+                     ? "\(label(language)) (not supported)" : label(language))
                     .tag(Optional(language))
             }
             ForEach(tags, id: \.self) { tag in Text(label(tag)).tag(Optional(tag)) }
@@ -357,7 +368,8 @@ private struct WorkflowEditor: View {
                             .accessibilityIdentifier("workflow.moreModels")
                     }.buttonStyle(.link)
                     LanguagePicker(language: $shortcut.language,
-                                   model: controller.engine(for: shortcut.primary)?.officialPlugin?.localModel(shortcut.primary.model))
+                                   model: controller.engine(for: shortcut.primary)?.officialPlugin?.localModel(shortcut.primary.model),
+                                   deepgram: controller.engine(for: shortcut.primary)?.deepgramModel(shortcut.primary.model))
                         .accessibilityIdentifier("workflow.language")
                     if primarySelection.isApple && primaryStatus.isReadyOffline {
                         ModelStatusLabel(status: primaryStatus, showsLanguage: false)
@@ -521,7 +533,10 @@ private struct WorkflowEditor: View {
             else { $0.shortcuts.append(saved) }
         }
         if controller.settings.shortcuts.contains(saved) { dismiss() }
-        else { message = controller.settingsMessage }
+        else {
+            message = controller.settingsMessage?.text
+            controller.settingsMessage = nil
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 # First working milestone
 
-This is a product brief. Follow the research and planning workflow in [AGENTS.md](../AGENTS.md).
+This is a product brief. Follow the research and planning workflow in [AGENTS.md](../AGENTS.md) and the UI standards in [DESIGN.md](../DESIGN.md).
 
 ## Build order
 
@@ -55,6 +55,14 @@ Use one backup per shortcut, after an actual failure, not a global list or overl
 **History** has its own sidebar page and is always on. Keep the last 20 final nonempty dictations on this Mac across restarts, newest first, whether or not auto-paste runs or succeeds. Include successful Recovery retries. Failed, empty, and cancelled takes add nothing. Save the text, timestamp, and display name of the engine and model that produced the text, including a backup or manual retry. Show the name beside the timestamp. Do not save audio, destination details, or cloud sync data. Keep the history folder out of Time Machine backups.
 
 The gear on History offers **Keep history for**: **1 day**, **7 days** (default), or **30 days**. Remove expired entries while running and at next launch. A shorter period deletes older entries immediately. **Copy** copies the full text, **Delete** removes one entry, and **Clear All** asks before removing the list. These actions do not run an engine or change **Paste Last Dictation**, which keeps its own latest result in memory. History storage errors do not stop a successful dictation from pasting.
+
+## Transcribe File
+
+Use **Transcribe File** in the sidebar to choose or drop one audio or video file. Import WhatsApp Ogg Opus and common formats macOS can read, including MP3, WAV, M4A, MP4, and MOV. Read the first audio track; do not edit the original. Use the shared engine/model picker, independent of workflows, with Apple Speech Standard as the default. Keep model setup in Plugins. Show setup guidance only if a selected file can’t be transcribed with the chosen engine and language. No microphone or paste permission is needed for the file.
+
+Keep dictation shortcuts usable during the file job. Decode in small buffers to a temporary mono PCM WAV, delete it on success, error, or cancellation, and recover no copies of user files. The initial limits are 60 minutes for Apple Speech and 12 minutes for other engines; a provider or model can have a lower limit. Validate before dispatch, keep the selected file for retry, and never switch engines silently. Use **Transcribe** for every engine. For a network route, show the upload destination on one line beside the button when a file is selected. The action authorizes this file and route only, not a later retry or a dictation workflow.
+
+Correct the result with the personal dictionary on-device. Keep it on the page for the app session. Only **Copy** and **Save as TXT…** export it. **Clear** removes only the current result, keeping the file, engine, and language selected. Use the page’s message area for completion, cancellation, no speech, copy, save, clear, and errors. Do not auto-paste or add it to History, Recovery, or Paste Last Dictation. Batch processing and subtitles are not part of this release.
 
 ## Quiet cancellation
 

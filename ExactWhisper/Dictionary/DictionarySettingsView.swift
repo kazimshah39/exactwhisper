@@ -8,7 +8,7 @@ struct DictionarySettingsView: View {
     @State private var editor: ReplacementDraft?
     @State private var preview: DictionaryDocument?
     @State private var deleting: DictionaryCorrection?
-    @State private var fileError: String?
+    @State private var feedback: PageFeedback?
 
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -17,8 +17,9 @@ struct DictionarySettingsView: View {
         }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Dictionary").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                Spacer()
+                SettingsHeading(title: "Dictionary", notice: feedback.map { message in
+                    PageNotice(feedback: message) { feedback = nil }
+                }, identifier: "dictionary.message")
                 Button("Add Word", systemImage: "plus") { editor = .init() }.buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("dictionary.add")
                 Menu {
@@ -27,7 +28,6 @@ struct DictionarySettingsView: View {
                 } label: { Image(systemName: "ellipsis.circle") }
                     .accessibilityLabel("Dictionary actions")
             }
-            if let fileError { Text(verbatim: fileError).foregroundStyle(.red) }
             if library.corrections.isEmpty {
                 Text("Add a wrong word and what it should be replaced with.").foregroundStyle(.secondary)
                 Spacer()
@@ -57,18 +57,22 @@ struct DictionarySettingsView: View {
             .sheet(item: $editor) { draft in
                 ReplacementEditor(draft: draft) { from, to in
                     try update { _ = try $0.saveCorrection(from: from, to: to, editing: draft.previous) }
+                    feedback = .success("Replacement saved.")
                 }
             }
             .sheet(item: $preview) { document in
                 ImportPreview(document: document, changed: library.changedExistingVariants(document)) { replacing in
                     try update { try $0.importDocument(document, replacing: replacing) }
+                    feedback = .success("Dictionary imported.")
                 }
             }
             .confirmationDialog("Delete this replacement?", isPresented: Binding(get: { deleting != nil },
                 set: { if !$0 { deleting = nil } }), presenting: deleting) { entry in
                 Button("Delete Replacement", role: .destructive) {
-                    do { try update { $0.removeCorrection(entry) } }
-                    catch { fileError = error.localizedDescription }
+                    do {
+                        try update { $0.removeCorrection(entry) }
+                        feedback = .success("Replacement deleted.")
+                    } catch { feedback = .error(error.localizedDescription) }
                 }
             }
     }
@@ -90,18 +94,21 @@ struct DictionarySettingsView: View {
     private func export() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "ExactWhisper Dictionary.json"
-        showPanel(panel) { try library.exportDocument.write(to: $0) }
+        showPanel(panel) {
+            try library.exportDocument.write(to: $0)
+            feedback = .success("Dictionary exported.")
+        }
     }
 
     private func showPanel(_ panel: NSSavePanel, select: @escaping (URL) throws -> Void) {
-        fileError = nil
+        feedback = nil
         panel.allowedContentTypes = [.json]
         let complete: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let url = panel.url else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do { try select(url) }
-            catch { fileError = error.localizedDescription }
+            catch { feedback = .error(error.localizedDescription) }
         }
         if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: complete) }
         else { panel.begin(completionHandler: complete) }

@@ -33,6 +33,16 @@ fixtures() (
 
 case "${1:-}" in
     build) build ;;
+    file)
+        shift
+        work=$(mktemp -d "${TMPDIR:-/tmp}/exactwhisper-file-check.XXXXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        xcrun swiftc -O -swift-version 6 -warnings-as-errors -o "$work/file-speech-checks" \
+            "$repo/ExactWhisper/Core/Contracts.swift" \
+            "$repo"/ExactWhisper/Dictionary/{DictionaryDocument,DictionaryLibrary,DictionaryPhrase,DictionaryReplacement,FluidDictionary}.swift \
+            "$repo"/ExactWhisper/Plugins/{OfficialPlugin,DeepgramSpeech,ExperimentalCodexPlugin,PluginManifest,CompatibleAPI,SpeechRouteSupport,PluginSpeech}.swift \
+            "$repo"/ExactWhisper/Speech/*.swift "$repo/Tests/Speech/FileSpeechChecks.swift"
+        /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' "$work/file-speech-checks" "$@" ;;
     fixtures) fixtures ;;
     status|prepare-apple)
         "$qa/speech-qa" "$1" "$qa" ;;
@@ -53,5 +63,5 @@ case "${1:-}" in
                 done
             done
         fi ;;
-    *) printf 'Usage: bash %s {build|fixtures|status|prepare-apple|prepare-apple-one MODEL LOCALE|check-status|check|offline}\n' "$0" >&2; exit 2 ;;
+    *) printf 'Usage: bash %s {build|file AUDIO LANGUAGE [MODEL [PLUGIN MODEL_PATH]]|fixtures|status|prepare-apple|prepare-apple-one MODEL LOCALE|check-status|check|offline}\n' "$0" >&2; exit 2 ;;
 esac
