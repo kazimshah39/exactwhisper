@@ -16,6 +16,7 @@ struct SpeechRoutesChecks {
         try initializedWAV().write(to: audio)
         try await plugins(root: root, workspace: workspace, audio: audio)
         try codexSignIn(workspace: workspace)
+        try await deepgram(root: root, workspace: workspace, audio: audio)
         try await officialModels(root: root, workspace: workspace, audio: audio)
         try await api(fixture: fixtureURL, audio: audio)
         try require(try Data(contentsOf: audio) == initializedWAV(), "recording belongs to the caller")

@@ -294,15 +294,17 @@ struct LanguagePicker: View {
     var model: OfficialLocalModel? = nil
     var languages: [String]? = nil
     var automaticLabel = "Automatic / System"
+    var deepgram: DeepgramSpeech.Model? = nil
 
     private static let standard = ["en": "en-US", "fr": "fr-FR", "tr": "tr-TR"]
     private var choices: [String] {
-        (languages ?? (model?.languageCodes ?? ["en", "fr", "tr"]).map { Self.standard[$0] ?? $0 })
+        (deepgram?.languageCodes ?? languages ?? (model?.languageCodes ?? ["en", "fr", "tr"]).map { Self.standard[$0] ?? $0 })
             .sorted { label($0).localizedStandardCompare(label($1)) == .orderedAscending }
     }
 
     private func label(_ value: String) -> String {
-        if languages != nil { return Locale.current.localizedString(forIdentifier: value) ?? value }
+        if value.lowercased() == "multi", deepgram != nil { return "Multilingual" }
+        if languages != nil || deepgram != nil { return Locale.current.localizedString(forIdentifier: value) ?? value }
         let code = String(value.prefix { $0 != "-" && $0 != "_" })
         return Locale.current.localizedString(forLanguageCode: code) ?? value
     }
@@ -311,10 +313,11 @@ struct LanguagePicker: View {
         let tags = choices
         Picker("Language", selection: $language) {
             if model?.requiresLanguage != true || language == nil {
-                Text(model?.requiresLanguage == true ? "Choose a language" : automaticLabel).tag(String?.none)
+                Text(model?.requiresLanguage == true ? "Choose a language" : (deepgram?.automaticLabel ?? automaticLabel)).tag(String?.none)
             }
             if let language, !tags.contains(language) {
-                Text(model?.supports(language: language) == false ? "\(label(language)) (not supported)" : label(language))
+                Text(model?.supports(language: language) == false || deepgram?.languageProblem(language) != nil
+                     ? "\(label(language)) (not supported)" : label(language))
                     .tag(Optional(language))
             }
             ForEach(tags, id: \.self) { tag in Text(label(tag)).tag(Optional(tag)) }
@@ -365,7 +368,8 @@ private struct WorkflowEditor: View {
                             .accessibilityIdentifier("workflow.moreModels")
                     }.buttonStyle(.link)
                     LanguagePicker(language: $shortcut.language,
-                                   model: controller.engine(for: shortcut.primary)?.officialPlugin?.localModel(shortcut.primary.model))
+                                   model: controller.engine(for: shortcut.primary)?.officialPlugin?.localModel(shortcut.primary.model),
+                                   deepgram: controller.engine(for: shortcut.primary)?.deepgramModel(shortcut.primary.model))
                         .accessibilityIdentifier("workflow.language")
                     if primarySelection.isApple && primaryStatus.isReadyOffline {
                         ModelStatusLabel(status: primaryStatus, showsLanguage: false)

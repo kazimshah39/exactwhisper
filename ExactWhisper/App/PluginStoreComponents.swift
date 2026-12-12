@@ -15,6 +15,7 @@ struct PluginArtwork: View {
         case .cohere: .teal
         case .parakeet: .indigo
         case .compatible: .blue
+        case .deepgram: .mint
         case nil: .secondary
         }
     }
@@ -29,6 +30,7 @@ struct PluginArtwork: View {
         case .cohere: "waveform"
         case .parakeet: "bird"
         case .compatible: "network"
+        case .deepgram: "waveform"
         case nil: network ? "network" : "puzzlepiece.extension"
         }
     }

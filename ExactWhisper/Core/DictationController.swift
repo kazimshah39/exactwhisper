@@ -342,6 +342,25 @@ final class DictationController {
         try replaceConnection(moved)
     }
 
+    func saveDeepgramKey(_ value: String?, connection: EngineConnection) throws {
+        guard !busy, !transcribingFile, !updatingCatalogPlugin, !readOnly,
+              var installed = settings.connections.first(where: { $0.id == connection.id && $0.officialPlugin == .deepgram }) else {
+            throw EngineError("Wait for transcription or the plugin update to finish, then try again.")
+        }
+        let old = installed.tokenReference
+        if let value {
+            let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard DeepgramSpeech.validKey(key) else { throw SpeechRouteError.invalidAPIKey }
+            _ = try ManagedPluginFiles(root: files.root).verifiedOfficialExecutable(.deepgram, installed: installed)
+            installed.tokenReference = try tokens.save(key)
+        } else {
+            installed.tokenReference = nil
+        }
+        do { try replaceConnection(installed) }
+        catch { tokens.remove(installed.tokenReference); throw error }
+        tokens.remove(old)
+    }
+
     func saveConnector(id: UUID?, name: String, endpoint: String, models: [String], key: String,
                        clearKey: Bool = false) throws {
         guard !busy, !readOnly, let installed = compatiblePlugin else {
@@ -410,6 +429,13 @@ final class DictationController {
 
     private func pluginModelStatus(_ connection: EngineConnection, modelID: String, language: String?,
                                    checksLanguage: Bool) async -> ModelStatus {
+        if connection.needsDeepgramKey { return .unavailable(language: language, reason: DeepgramSpeech.keySetup) }
+        if connection.officialPlugin == .deepgram {
+            if checksLanguage, let problem = connection.languageProblem(for: modelID, language: language) {
+                return .unavailable(language: language, reason: problem)
+            }
+            return .configured
+        }
         guard let plugin = connection.officialPlugin, plugin.isLocal else { return .configured }
         guard let model = plugin.localModel(modelID) else {
             return .unavailable(language: language, reason: "This model is unavailable in this build.")
@@ -469,7 +495,7 @@ final class DictationController {
 
     func choices() -> [ModelChoice] {
         let hasConnector = compatiblePlugin != nil
-        return engines.filter { $0.kind != .connector || hasConnector }
+        return engines.filter { ($0.kind != .connector || hasConnector) && !$0.needsDeepgramKey }
             .flatMap { engine in engine.models.map { ModelChoice(connectionID: engine.id, model: $0) } }
     }
 
@@ -674,7 +700,8 @@ final class DictationController {
         guard let route = approvedRoute(choice, permission: permission ?? standing) else {
             recoveryFeedback = .warning("Select an available engine to retry this recording."); return
         }
-        if let problem = route.connection.officialPlugin?.localModel(choice.model)?.languageProblem(language) {
+        if route.connection.needsDeepgramKey { recoveryFeedback = .warning(DeepgramSpeech.keySetup); return }
+        if let problem = route.connection.languageProblem(for: choice.model, language: language) {
             recoveryFeedback = .warning(problem); return
         }
         let audio = recoveryStore.audio(for: take)
@@ -762,6 +789,11 @@ final class DictationController {
 
     private func start(_ shortcut: DictationShortcut) {
         guard !readOnly else { show("Can’t save audio", "Local storage could not be opened."); return }
+        if engine(for: shortcut.primary)?.needsDeepgramKey == true {
+            show("Finish shortcut setup", DeepgramSpeech.keySetup + " Nothing was recorded.")
+            event("setupRequired")
+            return
+        }
         if needsUploadApproval(shortcut) {
             show("Finish shortcut setup", "Open Workflows and finish setup for “\(shortcut.name)”. Nothing was recorded.")
             event("setupRequired")
@@ -772,7 +804,7 @@ final class DictationController {
             startUnavailable(shortcut)
             return
         }
-        if let problem = primary.connection.officialPlugin?.localModel(shortcut.primary.model)?.languageProblem(shortcut.language) {
+        if let problem = primary.connection.languageProblem(for: shortcut.primary.model, language: shortcut.language) {
             show("Finish shortcut setup", "\(problem) Open Workflows to update “\(shortcut.name)”. Nothing was recorded.")
             event("setupRequired")
             return
@@ -791,7 +823,11 @@ final class DictationController {
             show("Microphone access needed", "Open Settings to allow microphone access, then try again.")
             return
         }
-        let backup = shortcut.backup.flatMap { $0 == shortcut.primary ? nil : approvedRoute($0, permission: shortcut.backupPermission) }
+        let backup = shortcut.backup.flatMap { choice -> Route? in
+            guard choice != shortcut.primary, let route = approvedRoute(choice, permission: shortcut.backupPermission),
+                  !route.connection.needsDeepgramKey else { return nil }
+            return route
+        }
         let dictionary = settings.dictionary
         let next = Session(shortcut: shortcut, primary: primary, backup: backup,
             dictionary: dictionary, recording: files.newRecording())
@@ -979,6 +1015,14 @@ final class DictationController {
                 let path = try await officialModels.pathForTake(model)
                 _ = try ManagedPluginFiles(root: files.root).verifiedOfficialExecutable(plugin, installed: route.connection)
                 return try await PluginSpeech.transcribe(request, manifest: manifest, settings: ["modelPath": path.path])
+            }
+            if route.connection.officialPlugin == .deepgram {
+                let executable = try ManagedPluginFiles(root: files.root).verifiedOfficialExecutable(.deepgram, installed: route.connection)
+                guard let key = try? tokens.load(route.connection.tokenReference), DeepgramSpeech.validKey(key) else {
+                    throw EngineError(DeepgramSpeech.keySetup)
+                }
+                if let problem = route.connection.languageProblem(for: request.model, language: language) { throw EngineError(problem) }
+                return try await PluginSpeech.transcribeDeepgram(request, executable: executable, apiKey: key)
             }
             return try await PluginSpeech.transcribe(request, manifest: manifest, settings: route.connection.pluginSettings ?? [:])
         case .connector:

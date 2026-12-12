@@ -227,7 +227,7 @@ struct PluginsSettingsView: View {
     private func matchingEntries(_ entries: [PluginCatalogEntry]) -> [PluginCatalogEntry] {
         let search = store.query.trimmingCharacters(in: .whitespacesAndNewlines)
         return entries.filter { entry in
-            let modelNames = entry.models.compactMap { entry.officialPlugin?.localModel($0)?.displayName }
+            let modelNames = entry.models.compactMap { entry.officialPlugin?.modelName($0) }
             return store.location.includes(entry) && (search.isEmpty || ([entry.displayName, entry.author] + entry.models + modelNames)
                 .contains { $0.localizedStandardContains(search) })
         }
@@ -419,6 +419,12 @@ struct PluginsSettingsView: View {
                                 card { OfficialModelSetup(controller: controller, connection: installed, readiness: readiness, tint: art.tint) }
                             } else if installed.officialPlugin == .compatible {
                                 card { OfficialConnectionsView(controller: controller) }
+                            } else if installed.officialPlugin == .deepgram {
+                                card {
+                                    DeepgramKeySetup(controller: controller, connection: installed) { message in
+                                        if let id = installed.manifest.flatMap({ UUID(uuidString: $0.id) }) { store.feedback[id] = message }
+                                    }
+                                }
                             } else if art.experimentalCodex {
                                 card { CodexSignInSetup(controller: controller, connection: installed) }
                             } else {
@@ -502,7 +508,7 @@ struct PluginsSettingsView: View {
             let local = installed?.officialPlugin?.isLocal ?? entry?.officialPlugin?.isLocal ?? false
             if !configurable, !local || installed == nil {
                 let models = installed?.models.map { installed?.modelName($0) ?? $0 } ?? entry?.models.map {
-                    entry?.officialPlugin?.localModel($0)?.displayName ?? $0
+                    entry?.officialPlugin?.modelName($0) ?? $0
                 } ?? []
                 if !models.isEmpty { fact(models.count == 1 ? "Model" : "Models", models.joined(separator: ", ")) }
             }
@@ -634,7 +640,9 @@ struct PluginsSettingsView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("Remove \(connection.displayName)?").font(.title2.weight(.semibold))
             if connection.catalogVersion != nil {
-                Text("This removes the plugin and its executable from ExactWhisper.")
+                Text(connection.tokenReference != nil && connection.officialPlugin == .deepgram
+                     ? "This removes the plugin, its executable, and the saved API key from ExactWhisper."
+                     : "This removes the plugin and its executable from ExactWhisper.")
                 if connection.officialPlugin?.isLocal == true {
                     Text("To free the separate model’s storage, use Remove Download on this plugin’s page before uninstalling it.")
                 }

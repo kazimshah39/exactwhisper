@@ -46,7 +46,8 @@ struct FileTranscriptionView: View {
                         LanguagePicker(language: $job.language,
                                        model: connection?.officialPlugin?.localModel(job.engine.model),
                                        languages: selection.isApple && !appleLanguages.isEmpty ? appleLanguages : nil,
-                                       automaticLabel: selection.isApple ? "System Language" : "Automatic")
+                                       automaticLabel: selection.isApple ? "System Language" : "Automatic",
+                                       deepgram: connection?.deepgramModel(job.engine.model))
                             .accessibilityIdentifier("file.language")
                         if job.input != nil && !status.allowsWorkflowEnablement {
                             if status.canDownload {
