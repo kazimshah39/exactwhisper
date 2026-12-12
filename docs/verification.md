@@ -2,6 +2,12 @@
 
 Most entries below are historical and describe the indicated build only. Native QA uses a separate test profile and WAVs. Tests distinguish audio captured through the Mac microphone from prerecorded fixture audio.
 
+## Deepgram public release
+
+- GitHub macOS and registry checks passed for [PR #3](https://github.com/kazimshah39/ExactWhisper/pull/3). The public ExactWhisper 0.2.2 build 35 DMG matched the artifact signed and stapled before publication. In isolated Tart, the quarantined download passed Gatekeeper and showed normal first-launch setup. The guest had no physical microphone; shortcut recording and Recovery were tested separately with synthetic audio in the QA build.
+- The downloaded production app installed Deepgram 1.0.0 from the live catalog. Its worker matched the published SHA-256 and Developer ID. Both Nova-3 and Nova-2 transcribed synthetic speech through the live HTTPS API from **Transcribe File**. The temporary key was removed from the guest’s Keychain and revoked in Deepgram. The guest profile was restored.
+- The original v0.2.1 catalog decoder still reads the four pre-existing entries unchanged and does not see Deepgram. The notarized Deepgram release does not replace the Mac app as GitHub’s Latest release.
+
 ## Settings feedback
 
 - Build 32 uses one title-side message slot for Settings pages and plugin details. The focused file-message and History storage checks passed, as did the release build, notarization, and Gatekeeper checks. The daily update was staged without restarting the app.
